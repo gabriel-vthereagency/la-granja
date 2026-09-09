@@ -36,6 +36,11 @@ export function useTournamentControl() {
   const [error, setError] = useState<string | null>(null)
   const stateIdRef = useRef<string | null>(null)
   const resolvingEventRef = useRef(false)
+  // Copia de los jugadores actuales para validar duplicados sin depender del closure
+  const playersRef = useRef<LivePlayer[]>([])
+  useEffect(() => {
+    playersRef.current = state.players
+  }, [state.players])
 
   // Control NO maneja countdown - solo Timer lo hace
   // Control solo muestra el estado y envía comandos
@@ -306,6 +311,18 @@ export function useTournamentControl() {
   // Gestión de jugadores (guardar en DB)
   const addPlayer = useCallback(async (player: LivePlayer) => {
     if (!stateIdRef.current) return
+
+    // Failsafe cliente: no permitir el mismo jugador dos veces en el torneo.
+    // La DB también lo rechaza (migración 020), esto evita el round-trip.
+    const duplicate = playersRef.current.find(
+      (p) =>
+        p.playerId === player.playerId ||
+        p.name.trim().toLowerCase() === player.name.trim().toLowerCase()
+    )
+    if (duplicate) {
+      setError(`${duplicate.name} ya está registrado en este torneo`)
+      return
+    }
 
     try {
       const { data: newId, error: rpcError } = await supabase
