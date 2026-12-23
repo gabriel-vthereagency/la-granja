@@ -13,6 +13,28 @@ const TOTAL_EVENTS_BY_TYPE: Record<string, number> = {
   summer: 10,
 }
 
+// Order of the tournaments within a calendar year
+const SEASON_ORDER_IN_YEAR: Record<string, number> = {
+  summer: 0,
+  apertura: 1,
+  clausura: 2,
+}
+
+function latestSeason(seasons: Season[]): Season | null {
+  let latest: Season | null = null
+  for (const s of seasons) {
+    if (
+      !latest ||
+      s.year > latest.year ||
+      (s.year === latest.year &&
+        (SEASON_ORDER_IN_YEAR[s.type] ?? -1) > (SEASON_ORDER_IN_YEAR[latest.type] ?? -1))
+    ) {
+      latest = s
+    }
+  }
+  return latest
+}
+
 async function fetchSeasons(): Promise<{ seasons: Season[]; activeSeason: ActiveSeasonWithEvents | null }> {
   const { data, error } = await supabase
     .from('seasons')
@@ -32,7 +54,10 @@ async function fetchSeasons(): Promise<{ seasons: Season[]; activeSeason: Active
     updatedAt: new Date(row.updated_at),
   }))
 
-  const active = seasons.find((s) => s.status === 'active') ?? seasons[0] ?? null
+  // With no active season (e.g. the week after a final), fall back to the most
+  // recent one in calendar order — summer, then apertura, then clausura — so a
+  // just-finished Clausura is shown instead of the same year's Apertura.
+  const active = seasons.find((s) => s.status === 'active') ?? latestSeason(seasons)
   let activeSeason: ActiveSeasonWithEvents | null = null
 
   if (active) {
