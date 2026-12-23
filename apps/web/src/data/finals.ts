@@ -289,6 +289,20 @@ export const FINAL_SEVEN_DATA: FinalData[] = [
       { position: 9, name: 'Lean', playerKey: 'lean' },
     ],
   },
+  {
+    year: 2026, type: 'clausura',
+    results: [
+      { position: 1, name: 'Guardiola', playerKey: 'pep' },
+      { position: 2, name: 'Guille', playerKey: 'guille' },
+      { position: 3, name: 'Galle', playerKey: 'galle' },
+      { position: 4, name: 'Cachi', playerKey: 'cachi' },
+      { position: 5, name: 'Yeti', playerKey: 'yeti' },
+      { position: 6, name: 'Araña', playerKey: 'arana' },
+      { position: 7, name: 'Halcón', playerKey: 'halcon' },
+      { position: 8, name: 'Ari', playerKey: 'ari' },
+      { position: 9, name: 'Santi', playerKey: 'santi' },
+    ],
+  },
 ]
 
 // ─── Summer Cup Results (Top 5) ─────────────────────────────────
