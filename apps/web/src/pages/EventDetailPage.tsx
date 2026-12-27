@@ -59,6 +59,7 @@ export function EventDetailPage() {
   const totalPlayers = sortedResults.length
   const totalRebuys = sortedResults.reduce((sum, r) => sum + r.rebuys, 0)
   const totalPrize = sortedResults.reduce((sum, r) => sum + r.prize, 0)
+  const hasBounties = sortedResults.some((r) => r.bounties)
 
   const first = sortedResults.find((r) => r.position === 1)
   const second = sortedResults.find((r) => r.position === 2)
@@ -179,11 +180,14 @@ export function EventDetailPage() {
           <table className="w-full">
             <thead className="bg-surface-2/80 backdrop-blur-sm">
               <tr>
-                <th className="px-4 py-3 text-left text-sm text-text-tertiary">#</th>
-                <th className="px-4 py-3 text-left text-sm text-text-tertiary">Jugador</th>
-                <th className="px-4 py-3 text-center text-sm text-text-tertiary">Pts</th>
-                <th className="px-4 py-3 text-center text-sm text-text-tertiary" title="Recompras">R</th>
-                <th className="px-4 py-3 text-right text-sm text-text-tertiary">Premio</th>
+                <th className="px-2 py-3 md:px-4 text-left text-sm text-text-tertiary">#</th>
+                <th className="px-2 py-3 md:px-4 text-left text-sm text-text-tertiary">Jugador</th>
+                <th className="px-2 py-3 md:px-4 text-center text-sm text-text-tertiary">Pts</th>
+                {hasBounties && (
+                  <th className="px-2 py-3 md:px-4 text-center text-sm text-text-tertiary" title="Bounties">B</th>
+                )}
+                <th className="px-2 py-3 md:px-4 text-center text-sm text-text-tertiary" title="Recompras">R</th>
+                <th className="px-2 py-3 md:px-4 text-right text-sm text-text-tertiary">Premio</th>
               </tr>
             </thead>
             <motion.tbody variants={staggerFast} initial="initial" animate="animate">
@@ -194,31 +198,39 @@ export function EventDetailPage() {
                     variants={tableRow}
                     className={`border-t border-glass-border hover:bg-glass-hover transition ${getRowClass(r.position)}`}
                   >
-                    <td className="px-4 py-3">
+                    <td className="px-2 py-3 md:px-4">
                       <span className={getPositionClass(r.position)}>{r.position}°</span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-2 py-3 md:px-4">
                       <Link
                         to={`/jugadores/${r.player.id}`}
                         className="hover:text-accent-light transition"
                       >
                         {r.player.name}
                       </Link>
+                      {r.position !== 1 && r.bountyTakenBy && (
+                        <div className="text-xs text-text-tertiary">lo eliminó {r.bountyTakenBy}</div>
+                      )}
                     </td>
-                    <td className={`px-4 py-3 text-center font-medium ${getPointsClass(r.points)}`}>
+                    <td className={`px-2 py-3 md:px-4 text-center font-medium ${getPointsClass(r.points)}`}>
                       {formatPoints(r.points)}
                     </td>
-                    <td className="px-4 py-3 text-center text-text-secondary">
+                    {hasBounties && (
+                      <td className="px-2 py-3 md:px-4 text-center font-medium text-accent-light">
+                        {r.bounties ? formatPoints(r.bounties) : '-'}
+                      </td>
+                    )}
+                    <td className="px-2 py-3 md:px-4 text-center text-text-secondary">
                       {r.rebuys > 0 ? r.rebuys : '-'}
                     </td>
-                    <td className="px-4 py-3 text-right text-success">
+                    <td className="px-2 py-3 md:px-4 text-right text-success">
                       {r.prize > 0 ? `$${r.prize.toLocaleString('es-AR')}` : '-'}
                     </td>
                   </motion.tr>
                 ))
               ) : (
                 <tr>
-                  <td className="px-4 py-8 text-center text-text-secondary" colSpan={5}>
+                  <td className="px-4 py-8 text-center text-text-secondary" colSpan={hasBounties ? 6 : 5}>
                     No hay resultados registrados
                   </td>
                 </tr>

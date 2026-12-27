@@ -4,7 +4,10 @@ import { motion } from 'framer-motion'
 import { useSeason } from '../hooks/useSeason'
 import { useSeasonEvents } from '../hooks/useSeasonEvents'
 import { useStandings } from '../hooks/useStandings'
+import { useBounties } from '../hooks/useBounties'
+import { getTotalDates } from '@lagranja/core'
 import { StandingsTable } from '../components/StandingsTable'
+import { BountyRanking } from '../components/BountyRanking'
 import { FinalSevenQualifiers } from '../components/season/FinalSevenQualifiers'
 import { GlassCard, PageHeader, TableSkeleton, PageContainer } from '../components/ui'
 import { fadeIn, staggerContainer, staggerItem } from '../lib/motion'
@@ -21,6 +24,7 @@ export function SeasonPage() {
   const { season, champions, loading: seasonLoading, error: seasonError } = useSeason(seasonId)
   const { events, loading: eventsLoading } = useSeasonEvents(seasonId)
   const { standings, loading: standingsLoading, error: standingsError } = useStandings(seasonId ?? null)
+  const bounties = useBounties(season)
 
   const loading = seasonLoading || eventsLoading || standingsLoading
   const error = seasonError || standingsError
@@ -156,6 +160,9 @@ export function SeasonPage() {
         </motion.section>
       )}
 
+      {/* Rey del Bounty, only in the Summer Cup */}
+      <BountyRanking season={season} standings={standings} bounties={bounties} />
+
       {/* Standings table */}
       <motion.section variants={fadeIn} initial="initial" animate="animate">
         <GlassCard className="p-6">
@@ -166,7 +173,13 @@ export function SeasonPage() {
             <StandingsTable
               standings={standings}
               currentEvent={season.finishedEvents}
-              totalEvents={season.totalEvents || undefined}
+              totalEvents={
+                season.status === 'active'
+                  ? getTotalDates(season.type, season.year)
+                  : season.totalEvents || undefined
+              }
+              showZones={!isSummer}
+              bounties={bounties.size > 0 ? bounties : undefined}
             />
           ) : (
             <div className="text-text-secondary text-center py-8">

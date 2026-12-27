@@ -1,6 +1,13 @@
 import { useEffect, useState, useRef } from 'react'
-import type { LiveTournamentState, LivePlayer } from '@lagranja/types'
+import type { LiveTournamentState, TournamentFormat } from '@lagranja/types'
 import { BLIND_STRUCTURE } from '@lagranja/types'
+import {
+  getFormat,
+  getLiveFormat,
+  isResetRow,
+  toLivePlayers,
+  type TournamentNight,
+} from '@lagranja/core'
 import { supabase } from '../lib/supabase'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 
@@ -20,10 +27,11 @@ const DEFAULT_STATE: LiveTournamentState = {
   seasonName: null,
   eventNumber: null,
   totalEvents: null,
+  format: null,
   updatedAt: new Date(),
 }
 
-export function useLiveTournament() {
+export function useLiveTournament(tonight: TournamentNight | null) {
   const [state, setState] = useState<LiveTournamentState>(DEFAULT_STATE)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -32,6 +40,12 @@ export function useLiveTournament() {
   const lastLevelRef = useRef<number>(0)
   const lastPausedRef = useRef<boolean>(true)
   const channelRef = useRef<RealtimeChannel | null>(null)
+  // Para leerlo desde las suscripciones sin volver a suscribirse
+  const tonightRef = useRef(tonight)
+
+  useEffect(() => {
+    tonightRef.current = tonight
+  }, [tonight])
 
   // Cargar estado inicial
   useEffect(() => {
@@ -57,13 +71,7 @@ export function useLiveTournament() {
             .select('*')
             .eq('tournament_state_id', stateData.id)
 
-          const players: LivePlayer[] = (playersData ?? []).map((p) => ({
-            playerId: p.player_id ?? p.id,
-            name: p.name,
-            status: p.status as 'active' | 'eliminated',
-            position: p.position,
-            hasRebuy: p.has_rebuy,
-          }))
+          const players = toLivePlayers(playersData)
 
           const totalRebuys = players.filter((p) => p.hasRebuy).length
 
@@ -83,6 +91,7 @@ export function useLiveTournament() {
             seasonName: stateData.season_name ?? null,
             eventNumber: stateData.event_number ?? null,
             totalEvents: stateData.total_events ?? null,
+            format: stateData.format ?? null,
             updatedAt: new Date(stateData.updated_at),
           })
         }
@@ -108,13 +117,7 @@ export function useLiveTournament() {
         .select('*')
         .eq('tournament_state_id', stateIdRef.current)
 
-      const players: LivePlayer[] = (playersData ?? []).map((p) => ({
-        playerId: p.player_id ?? p.id,
-        name: p.name,
-        status: p.status as 'active' | 'eliminated',
-        position: p.position,
-        hasRebuy: p.has_rebuy,
-      }))
+      const players = toLivePlayers(playersData)
 
       const totalRebuys = players.filter((p) => p.hasRebuy).length
       setState((prev) => ({ ...prev, players, totalRebuys }))
@@ -136,14 +139,7 @@ export function useLiveTournament() {
           console.log('[Timer] State update received:', stateData)
           const pauseToggled = stateData.is_paused !== lastPausedRef.current
 
-          // Detectar RESET (currentLevel=0, championId=null, eventId=null)
-          const isReset =
-            stateData.current_level === 0 &&
-            stateData.champion_id === null &&
-            stateData.event_id === null &&
-            stateData.game_phase === 'normal'
-
-          if (isReset) {
+          if (isResetRow(stateData)) {
             console.log('[Timer] Reset detected, clearing state')
             lastLevelRef.current = 0
             lastPausedRef.current = true
@@ -155,19 +151,25 @@ export function useLiveTournament() {
               isPaused: true,
               updatedAt: new Date(stateData.updated_at as string),
             })
+            // El reset ya borró a los jugadores; si no fue un reset, vuelven
+            void loadPlayers()
             return
           }
 
-          // Detectar cambio de nivel → auto-play con tiempo nuevo
+          // Detectar cambio de nivel: el control manda el tiempo y si arranca solo
+          // (al deshacer un cambio, vuelve al tiempo y a la pausa que había)
           if (stateData.current_level !== lastLevelRef.current) {
             lastLevelRef.current = stateData.current_level as number
-            lastPausedRef.current = false // Auto-play siempre arranca sin pausa
-            const levelData = BLIND_STRUCTURE[stateData.current_level as number]
+            lastPausedRef.current = stateData.is_paused as boolean
             setState((prev) => ({
               ...prev,
               currentLevel: stateData.current_level as number,
-              timeRemaining: levelData?.durationSec ?? 720,
-              isPaused: false, // Auto-play al cambiar nivel
+              timeRemaining:
+                (stateData.time_remaining as number | null) ??
+                getBlinds(prev, tonightRef.current)[stateData.current_level as number]
+                  ?.durationSec ??
+                720,
+              isPaused: stateData.is_paused as boolean,
               buyInAmount: (stateData.buy_in_amount as number) ?? 12000,
             }))
             return
@@ -232,6 +234,7 @@ export function useLiveTournament() {
             seasonName: stateData.season_name !== undefined ? (stateData.season_name as string | null) : prev.seasonName,
             eventNumber: stateData.event_number !== undefined ? (stateData.event_number as number | null) : prev.eventNumber,
             totalEvents: stateData.total_events !== undefined ? (stateData.total_events as number | null) : prev.totalEvents,
+            format: stateData.format !== undefined ? (stateData.format as TournamentFormat | null) : prev.format,
           }))
         }
       )
@@ -290,9 +293,10 @@ export function useLiveTournament() {
 
         // Si llega a 0, pausar y notificar
         if (newTime <= 0) {
+          const blinds = getBlinds(prev, tonightRef.current)
           const nextLevelIndex = prev.currentLevel + 1
-          if (nextLevelIndex < BLIND_STRUCTURE.length) {
-            const nextLevel = BLIND_STRUCTURE[nextLevelIndex]
+          if (nextLevelIndex < blinds.length) {
+            const nextLevel = blinds[nextLevelIndex]
             if (stateIdRef.current) {
               void supabase
                 .from('live_tournament_state')
@@ -332,5 +336,9 @@ export function useLiveTournament() {
     return () => clearInterval(interval)
   }, [state.isPaused])
 
-  return { state, loading, error }
+  return { state, format: getLiveFormat(state, tonight), loading, error }
+}
+
+function getBlinds(state: LiveTournamentState, tonight: TournamentNight | null) {
+  return getFormat(getLiveFormat(state, tonight)).blinds
 }

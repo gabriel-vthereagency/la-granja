@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useSeasons } from '../hooks/useSeasons'
 import { useStandings } from '../hooks/useStandings'
+import { useBounties } from '../hooks/useBounties'
 import { useLastPodium, type PodiumEntry } from '../hooks/useLastPodium'
 import { StandingsTable } from '../components/StandingsTable'
 import { LiveTournamentBanner } from '../components/LiveTournamentBanner'
 import { ChampionHero } from '../components/champion/ChampionHero'
 import { AnnualTopFive } from '../components/annual/AnnualTopFive'
+import { BountyRanking } from '../components/BountyRanking'
 import { GlassCard, PageContainer, TableSkeleton } from '../components/ui'
 import { getFinalForSeason } from '../data/finals'
 import {
@@ -24,6 +26,8 @@ export function HomePage() {
   const { activeSeason, loading: seasonsLoading } = useSeasons()
   const { standings, loading: standingsLoading } = useStandings(activeSeason?.id ?? null)
   const { podium, eventNumber, loading: podiumLoading } = useLastPodium(activeSeason?.id ?? null)
+
+  const bounties = useBounties(activeSeason)
 
   const isLoading = seasonsLoading || standingsLoading || podiumLoading
 
@@ -259,6 +263,11 @@ export function HomePage() {
           {/* Annual table, top 5 */}
           <AnnualTopFive />
 
+          {/* Rey del Bounty, top 5: takes that spot during the Summer Cup */}
+          {activeSeason && (
+            <BountyRanking season={activeSeason} standings={standings} bounties={bounties} limit={5} />
+          )}
+
           {/* Standings table */}
           <section id="standings" className="scroll-mt-20">
             {isLoading ? (
@@ -273,6 +282,8 @@ export function HomePage() {
                 seasonName={activeSeason?.name}
                 currentEvent={eventNumber ?? undefined}
                 totalEvents={activeSeason?.totalEvents}
+                showZones={activeSeason?.type !== 'summer'}
+                bounties={bounties.size > 0 ? bounties : undefined}
               />
             )}
           </section>

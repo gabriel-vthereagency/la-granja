@@ -1,5 +1,6 @@
 import useSWR from 'swr'
 import { supabase } from '../lib/supabase'
+import { parseDay } from '../utils/days'
 
 export interface PlayerHistoryEntry {
   eventId: string
@@ -35,7 +36,7 @@ async function fetchPlayerHistory(playerId: string): Promise<PlayerHistoryEntry[
       seasonId: en.season_id,
       seasonName: en.seasons?.name ?? 'Temporada',
       eventNumber: en.number,
-      date: new Date(en.date),
+      date: parseDay(en.date),
       position: r.position,
       points: Number(r.points),
     }

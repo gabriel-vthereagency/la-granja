@@ -7,8 +7,11 @@ export { BLIND_STRUCTURE }
 /**
  * Obtiene el nivel de blinds por índice
  */
-export function getBlindLevel(index: number): BlindLevel | undefined {
-  return BLIND_STRUCTURE.find((b) => b.index === index)
+export function getBlindLevel(
+  index: number,
+  blinds: BlindLevel[] = BLIND_STRUCTURE
+): BlindLevel | undefined {
+  return blinds.find((b) => b.index === index)
 }
 
 /**
@@ -39,6 +42,13 @@ export function getNextPlayableLevel(currentIndex: number): BlindLevel | undefin
   }
 
   return level
+}
+
+/**
+ * Número de un nivel como lo llama el reglamento: el break no cuenta
+ */
+export function getLevelNumber(index: number, blinds: BlindLevel[] = BLIND_STRUCTURE): number {
+  return blinds.filter((b) => b.type === 'level' && b.index <= index).length
 }
 
 /**

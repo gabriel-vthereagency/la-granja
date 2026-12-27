@@ -1,7 +1,11 @@
 import { useCallback } from 'react'
-import type { SeasonType } from '@lagranja/core'
+import {
+  getNightDate,
+  getSeasonName,
+  getSeasonYear,
+  type SeasonType,
+} from '@lagranja/core'
 import { supabase } from '../lib/supabase'
-import { getSeasonYear } from '../lib/seasonYear'
 
 interface Season {
   id: string
@@ -67,7 +71,7 @@ export function useSeasons() {
     async (
       seasonId: string,
       eventNumber: number,
-      date?: Date
+      nightDate: string
     ): Promise<EventNight> => {
       const { data: existing, error: fetchError } = await supabase
         .from('event_nights')
@@ -88,13 +92,12 @@ export function useSeasons() {
         }
       }
 
-      const eventDate = date ?? new Date()
       const { data: created, error: insertError } = await supabase
         .from('event_nights')
         .insert({
           season_id: seasonId,
           number: eventNumber,
-          date: eventDate.toISOString().split('T')[0],
+          date: nightDate,
           status: 'live',
         })
         .select()
@@ -123,9 +126,10 @@ export function useSeasons() {
       seasonType: SeasonType,
       eventNumber: number
     ): Promise<{ season: Season; event: EventNight }> => {
-      const year = getSeasonYear(seasonType, new Date())
+      const nightDate = getNightDate(new Date())
+      const year = getSeasonYear(seasonType, nightDate)
       const season = await findOrCreateSeason(seasonType, year)
-      const event = await findOrCreateEventNight(season.id, eventNumber)
+      const event = await findOrCreateEventNight(season.id, eventNumber, nightDate)
       return { season, event }
     },
     [findOrCreateSeason, findOrCreateEventNight]
@@ -135,16 +139,5 @@ export function useSeasons() {
     findOrCreateSeason,
     findOrCreateEventNight,
     resolveEvent,
-  }
-}
-
-function getSeasonName(type: SeasonType, year: number): string {
-  switch (type) {
-    case 'apertura':
-      return `Apertura ${year}`
-    case 'clausura':
-      return `Clausura ${year}`
-    case 'summer':
-      return `Summer Cup ${year}`
   }
 }

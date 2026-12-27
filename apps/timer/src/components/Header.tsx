@@ -1,19 +1,16 @@
 import { useState, useEffect } from 'react'
+import { Hongo } from './Hongo'
 
 interface HeaderProps {
-  tournamentName: string
-  year?: number
-  eventNumber: number | null
-  totalEvents: number | null
+  title: string
+  isSummer: boolean
   isPaused: boolean
   gamePhase: 'normal' | 'final_table' | 'heads_up' | 'champion'
 }
 
 export function Header({
-  tournamentName,
-  year,
-  eventNumber,
-  totalEvents,
+  title,
+  isSummer,
   isPaused,
   gamePhase,
 }: HeaderProps) {
@@ -65,15 +62,6 @@ export function Header({
     return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
   }
 
-  const getTournamentTitle = () => {
-    const name = tournamentName || 'LA GRANJA POKER'
-    const yearStr = year ? ` ${year}` : ''
-    const fechaStr = eventNumber !== null
-      ? ` · FECHA ${eventNumber}${totalEvents !== null ? `/${totalEvents}` : ''}`
-      : ''
-    return `${name}${yearStr}${fechaStr}`
-  }
-
   return (
     <header className="timer-header">
       <div className="header-section header-left">
@@ -82,7 +70,9 @@ export function Header({
       </div>
 
       <div className="header-section header-center">
-        <span className="tournament-title">{getTournamentTitle()}</span>
+        {isSummer && <Hongo className="header-hongo" />}
+        <span className="tournament-title">{title}</span>
+        {isSummer && <Hongo className="header-hongo mirrored" />}
       </div>
 
       <div className="header-section header-right">

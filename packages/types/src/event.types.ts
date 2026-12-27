@@ -43,6 +43,15 @@ export interface OfflineEventResult {
 // Fases del torneo
 export type GamePhase = 'normal' | 'final_table' | 'heads_up' | 'champion'
 
+// Qué se juega en la noche: define ciegas, recompras, bounties y qué se guarda
+export type TournamentFormat =
+  | 'regular' // fecha de Apertura o Clausura
+  | 'summer' // fecha de Summer Cup, con bounties
+  | 'summer_final' // Mesa Final Inclusiva
+  | 'subzero'
+  | 'fraca'
+  | 'final'
+
 // Estado en vivo del torneo (para sync realtime)
 export interface LiveTournamentState {
   id: string
@@ -61,6 +70,7 @@ export interface LiveTournamentState {
   seasonName: string | null // ej: "Summer Cup 2026"
   eventNumber: number | null // ej: 7
   totalEvents: number | null // ej: 9
+  format: TournamentFormat | null // null = nada cargado, se deduce por fecha
   updatedAt: Date
 }
 
@@ -71,4 +81,5 @@ export interface LivePlayer {
   status: 'active' | 'eliminated'
   position: number | null // null si sigue activo
   hasRebuy: boolean
+  eliminatedBy?: string | null // playerId de quien lo eliminó (solo con bounties)
 }

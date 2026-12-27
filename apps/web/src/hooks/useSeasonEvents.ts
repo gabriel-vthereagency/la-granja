@@ -1,5 +1,6 @@
 import useSWR from 'swr'
 import { supabase } from '../lib/supabase'
+import { parseDay } from '../utils/days'
 
 export interface SeasonEvent {
   id: string
@@ -20,7 +21,7 @@ async function fetchSeasonEvents(seasonId: string): Promise<SeasonEvent[]> {
   return (data ?? []).map((e) => ({
     id: e.id,
     number: e.number,
-    date: new Date(e.date),
+    date: parseDay(e.date),
     status: e.status,
   }))
 }

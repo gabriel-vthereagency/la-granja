@@ -1,16 +1,15 @@
-import type { LivePlayer } from '@lagranja/types'
+import type { NightResult } from '@lagranja/core'
 import logoImg from '/logo.png'
 import laurelesImg from '/laureles.png'
 import monkeyImg from '/Monkey-Selfie.webp'
+import { Hongo } from './Hongo'
 
 interface ChampionModalProps {
-  championName: string
-  players: LivePlayer[]
-}
-
-function getPlayerPhoto(player: LivePlayer | undefined): string {
-  if (!player) return monkeyImg
-  return `/Players/${player.playerId}.png`
+  /** Which tournament was won. Null on regular nights, which never showed it */
+  title: string | null
+  results: NightResult[]
+  /** Where the winner goes, in the repechages */
+  winnerGoesTo: string | null
 }
 
 function handleImgError(e: React.SyntheticEvent<HTMLImageElement>) {
@@ -20,65 +19,40 @@ function handleImgError(e: React.SyntheticEvent<HTMLImageElement>) {
   img.src = monkeyImg
 }
 
-export function ChampionModal({ championName, players }: ChampionModalProps) {
-  const sortedPlayers = [...players]
-    .filter((p) => p.position !== null)
-    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-
-  const hasChampion = sortedPlayers.some((p) => p.position === 1)
-  if (!hasChampion) {
-    const championPlayer = players.find((p) => p.name === championName)
-    if (championPlayer) {
-      sortedPlayers.unshift({ ...championPlayer, position: 1 })
-    }
-  }
-
-  const top1 = sortedPlayers.find((p) => p.position === 1)
-  const top2 = sortedPlayers.find((p) => p.position === 2)
-  const top3 = sortedPlayers.find((p) => p.position === 3)
+export function ChampionModal({ title, results, winnerGoesTo }: ChampionModalProps) {
+  const [first, second, third] = results
 
   return (
     <div className="champion-overlay">
       <div className="champion-screen">
+        {title && <div className="champion-tournament">{title}</div>}
+
         <div className="champion-cards">
           <div className="champion-card champion-card-secondary">
-            <div className="champion-avatar">
-              <img
-                src={getPlayerPhoto(top2)}
-                alt={top2?.name ?? 'Jugador'}
-                onError={handleImgError}
-              />
-            </div>
+            <Avatar result={second} />
             <div className="champion-rank">#2</div>
-            <div className="champion-name">{top2?.name ?? '-'}</div>
+            <div className="champion-name">{second?.player.name ?? '-'}</div>
+            <Bounties result={second} />
           </div>
 
           <div className="champion-card champion-card-main">
-            <div className="champion-avatar champion-avatar-main">
-              <img
-                src={getPlayerPhoto(top1)}
-                alt={top1?.name ?? 'Campeon'}
-                onError={handleImgError}
-              />
-            </div>
+            <Avatar result={first} main />
             <div className="champion-badge">
               <img src={laurelesImg} alt="Laureles" />
               <span className="champion-rank">#1</span>
             </div>
-            <div className="champion-title">Campeon</div>
-            <div className="champion-name">{top1?.name ?? championName}</div>
+            <div className="champion-title">
+              {winnerGoesTo ? `Pasa al ${winnerGoesTo}` : 'Campeon'}
+            </div>
+            <div className="champion-name">{first?.player.name ?? '-'}</div>
+            <Bounties result={first} />
           </div>
 
           <div className="champion-card champion-card-tertiary">
-            <div className="champion-avatar">
-              <img
-                src={getPlayerPhoto(top3)}
-                alt={top3?.name ?? 'Jugador'}
-                onError={handleImgError}
-              />
-            </div>
+            <Avatar result={third} />
             <div className="champion-rank">#3</div>
-            <div className="champion-name">{top3?.name ?? '-'}</div>
+            <div className="champion-name">{third?.player.name ?? '-'}</div>
+            <Bounties result={third} />
           </div>
         </div>
 
@@ -86,6 +60,28 @@ export function ChampionModal({ championName, players }: ChampionModalProps) {
           <img src={logoImg} alt="La Granja Poker Club" />
         </div>
       </div>
+    </div>
+  )
+}
+
+function Avatar({ result, main = false }: { result: NightResult | undefined; main?: boolean }) {
+  return (
+    <div className={`champion-avatar ${main ? 'champion-avatar-main' : ''}`}>
+      <img
+        src={result ? `/Players/${result.player.playerId}.png` : monkeyImg}
+        alt={result?.player.name ?? 'Jugador'}
+        onError={handleImgError}
+      />
+    </div>
+  )
+}
+
+function Bounties({ result }: { result: NightResult | undefined }) {
+  if (!result?.bounties) return null
+  return (
+    <div className="champion-bounties">
+      <Hongo className="champion-bounties-hongo" />
+      {result.bounties} {result.bounties === 1 ? 'bounty' : 'bounties'}
     </div>
   )
 }

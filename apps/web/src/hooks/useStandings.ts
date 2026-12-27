@@ -1,7 +1,8 @@
 import useSWR from 'swr'
 import { supabase } from '../lib/supabase'
 import type { Player } from '@lagranja/types'
-import { sortWithTiebreakers, type PlayerStanding } from '../utils/standings'
+import { sortWithTiebreakers } from '@lagranja/core'
+import type { PlayerStanding } from '../utils/standings'
 
 export type { PlayerStanding }
 

@@ -14,6 +14,8 @@ interface Props {
   showZones?: boolean
   /** Points each tournament added, by player. Only the annual table has them */
   splits?: Map<string, PointSplit>
+  /** Bounties by player. Only the Summer Cup has them */
+  bounties?: Map<string, number>
 }
 
 interface PointSplit {
@@ -21,7 +23,7 @@ interface PointSplit {
   clausura: number
 }
 
-type SortKey = 'position' | 'totalPoints' | 'eventsPlayed' | 'golds' | 'podiums' | 'finalTables'
+type SortKey = 'position' | 'totalPoints' | 'bounties' | 'eventsPlayed' | 'golds' | 'podiums' | 'finalTables'
 
 export function StandingsTable({
   standings,
@@ -30,13 +32,14 @@ export function StandingsTable({
   totalEvents,
   showZones = true,
   splits,
+  bounties,
 }: Props) {
   const [sortKey, setSortKey] = useState<SortKey>('position')
   const [sortAsc, setSortAsc] = useState(true)
 
   const sorted = [...standings].sort((a, b) => {
-    const aVal = a[sortKey]
-    const bVal = b[sortKey]
+    const aVal = getSortValue(a, sortKey, bounties)
+    const bVal = getSortValue(b, sortKey, bounties)
     if (sortKey === 'position') {
       return sortAsc ? aVal - bVal : bVal - aVal
     }
@@ -92,6 +95,9 @@ export function StandingsTable({
               <SortHeader label="#" sortKey="position" current={sortKey} asc={sortAsc} onSort={handleSort} />
               <th className="px-3 py-3 text-left">Jugador</th>
               <SortHeader label="Pts" sortKey="totalPoints" current={sortKey} asc={sortAsc} onSort={handleSort} />
+              {bounties && (
+                <SortHeader label="B" sortKey="bounties" current={sortKey} asc={sortAsc} onSort={handleSort} title="Bounties" />
+              )}
               {splits && (
                 <>
                   <th className="px-2 py-3 text-center" title="Puntos del Apertura">Ap</th>
@@ -131,6 +137,11 @@ export function StandingsTable({
                 <td className="px-3 py-2.5 text-center font-medium text-success">
                   {formatPoints(s.totalPoints)}
                 </td>
+                {bounties && (
+                  <td className="px-2 py-2.5 text-center text-accent-light">
+                    {formatBounties(bounties.get(s.playerId))}
+                  </td>
+                )}
                 {splits && (
                   <>
                     <td className="px-2 py-2.5 text-center text-text-secondary">
@@ -165,11 +176,24 @@ export function StandingsTable({
             standing={s}
             showZone={showZones}
             split={splits?.get(s.playerId)}
+            bounties={bounties && (bounties.get(s.playerId) ?? 0)}
           />
         ))}
       </div>
     </div>
   )
+}
+
+function getSortValue(
+  standing: PlayerStanding,
+  key: SortKey,
+  bounties: Map<string, number> | undefined
+): number {
+  return key === 'bounties' ? (bounties?.get(standing.playerId) ?? 0) : standing[key]
+}
+
+function formatBounties(count: number | undefined): string {
+  return count ? formatPoints(count) : '-'
 }
 
 function SortHeader({
@@ -219,10 +243,12 @@ function StandingCard({
   standing: s,
   showZone,
   split,
+  bounties,
 }: {
   standing: PlayerStanding
   showZone: boolean
   split?: PointSplit
+  bounties?: number
 }) {
   const [expanded, setExpanded] = useState(false)
   const totalMedals = s.golds + s.silvers + s.bronzes
@@ -266,7 +292,11 @@ function StandingCard({
             <>
               <span className="whitespace-nowrap">Jugadas: <span className="text-text-primary">{s.eventsPlayed}</span></span>
               <span className="text-text-tertiary/40 mx-2">|</span>
-              <span className="whitespace-nowrap">Mesa Final: <span className="text-purple-400">{s.finalTables}</span></span>
+              {bounties === undefined ? (
+                <span className="whitespace-nowrap">Mesa Final: <span className="text-purple-400">{s.finalTables}</span></span>
+              ) : (
+                <span className="whitespace-nowrap">Bounties: <span className="text-accent-light">{formatBounties(bounties)}</span></span>
+              )}
               <span className="text-text-tertiary/40 mx-2">|</span>
               <span className="whitespace-nowrap">Medallas: <span className="text-text-primary">{totalMedals}</span></span>
               <span className="text-text-tertiary/40 mx-2">|</span>
@@ -307,6 +337,9 @@ function StandingCard({
                 <StatBox label="4°" value={s.fourths} color="text-text-secondary" />
                 <StatBox label="5°" value={s.fifths} color="text-text-secondary" />
                 <StatBox label="Burbuja" value={s.bubbles} color="text-text-tertiary" />
+                {bounties !== undefined && (
+                  <StatBox label="Mesa Final" value={s.finalTables} color="text-purple-400" />
+                )}
                 <StatBox label="Presencias" value={s.eventsPlayed} color="text-text-secondary" />
               </div>
               <div className="mt-3 text-right">

@@ -1,412 +1,390 @@
-import { useState, useMemo } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Player, LivePlayer } from '@lagranja/types'
 import {
   parseWhatsAppList,
   parseWhatsAppHeader,
   matchPlayers,
-  splitMatchResults,
-  type MatchResult,
+  getNightTitle,
   type ParsedEntry,
-  type ParsedHeader,
-  type SeasonType,
+  type TournamentNight,
 } from '@lagranja/core'
 import { usePlayers } from '../hooks/usePlayers'
 import { useSeasons } from '../hooks/useSeasons'
+import { getHeaderNight, isSameNight, toTournamentInfo, type TournamentInfo } from '../lib/night'
+import { PlayerSearch } from './PlayerSearch'
+import { Sheet } from './Sheet'
 
 interface PlayerRegistrationProps {
   /** Jugadores ya registrados en el torneo actual */
   registeredPlayers: LivePlayer[]
-  /** Callback cuando se confirman los registros */
+  /** Lo que se juega hoy según el fixture, o lo elegido a mano */
+  night: TournamentNight | null
+  /** Ya hay un torneo cargado: esta lista solo suma jugadores */
+  isLoaded: boolean
   onRegister: (
-    players: Array<{ player: Player; displayName: string }>,
-    tournamentInfo: TournamentInfo
+    players: Array<{ id: string; name: string }>,
+    tournamentInfo: TournamentInfo | null
   ) => void
-  /** Callback para cerrar el modal */
   onClose: () => void
 }
 
-type RegistrationState = 'input' | 'review'
+/** Quién es cada uno: alguien de la base, alguien nuevo, o nadie */
+type Choice =
+  | { type: 'existing'; player: Player; saveAlias: boolean }
+  | { type: 'new'; name: string }
+  | { type: 'skip' }
 
-interface UnmatchedResolution {
+/** Un renglón de la lista de WhatsApp */
+interface ReviewItem {
   entry: ParsedEntry
-  resolution:
-    | { type: 'existing'; player: Player; saveAlias: boolean }
-    | { type: 'new'; officialName: string }
-    | null
-}
-
-type TournamentInfo = {
-  eventId?: string | null
-  tournamentName?: string | null
-  seasonName?: string | null
-  eventNumber?: number | null
-  totalEvents?: number | null
+  /** Lo reconoció solo, por nombre o por alias */
+  isRecognized: boolean
+  choice: Choice | null
 }
 
 export function PlayerRegistration({
   registeredPlayers,
+  night,
+  isLoaded,
   onRegister,
   onClose,
 }: PlayerRegistrationProps) {
-  const { players, aliases, loading, createPlayer, createAlias } = usePlayers()
+  const { players, aliases, loading, error, createPlayer, createAlias } = usePlayers()
   const { resolveEvent } = useSeasons()
 
-  const [state, setState] = useState<RegistrationState>('input')
-  const [inputText, setInputText] = useState('')
-  const [matchResults, setMatchResults] = useState<MatchResult[]>([])
-  const [unmatchedResolutions, setUnmatchedResolutions] = useState<UnmatchedResolution[]>([])
-  const [isProcessing, setIsProcessing] = useState(false)
-  const [detectedHeader, setDetectedHeader] = useState<ParsedHeader | null>(null)
+  // Al empezar se pega la lista; después, lo que falta es sumar a alguno
+  const [mode, setMode] = useState<'paste' | 'pick'>(
+    registeredPlayers.length > 0 ? 'pick' : 'paste'
+  )
+  const [text, setText] = useState('')
+  const [pasteError, setPasteError] = useState<string | null>(null)
+  const [items, setItems] = useState<ReviewItem[] | null>(null)
+  const [headerNight, setHeaderNight] = useState<TournamentNight | null>(null)
+  const [picked, setPicked] = useState<Choice[]>([])
+  const [isSaving, setIsSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  // Si algo falla a mitad de camino, al reintentar no se crean dos veces
+  const createdRef = useRef(new Map<string, Player>())
 
-  // IDs de jugadores ya en el torneo
-  const alreadyRegisteredIds = useMemo(
-    () => registeredPlayers.map((p) => p.playerId),
+  const registeredIds = useMemo(
+    () => new Set(registeredPlayers.map((p) => p.playerId)),
     [registeredPlayers]
   )
+  const available = players.filter((p) => !registeredIds.has(p.id))
 
-  // Procesar lista pegada
-  const handleParse = () => {
-    const entries = parseWhatsAppList(inputText)
-
+  const handleRead = (list: string) => {
+    const entries = parseWhatsAppList(list)
     if (entries.length === 0) {
+      setPasteError('No encontré jugadores. La lista tiene que venir numerada: 1. Tala, 2. Yamo...')
       return
     }
-
-    // Parsear header para detectar torneo/fecha
-    const header = parseWhatsAppHeader(inputText)
-    setDetectedHeader(header)
-
+    setPasteError(null)
+    // El encabezado de la lista se compara con el fixture, y manda si hoy no hay fecha
+    setHeaderNight(getHeaderNight(parseWhatsAppHeader(list)))
     const results = matchPlayers(entries, {
       players,
       aliases,
-      alreadyRegistered: alreadyRegisteredIds,
+      alreadyRegistered: [...registeredIds],
     })
-
-    const { unmatched } = splitMatchResults(results)
-
-    setMatchResults(results)
-    setUnmatchedResolutions(
-      unmatched.map((r) => ({ entry: r.entry, resolution: null }))
-    )
-    setState('review')
-  }
-
-  // Resolver un jugador no matcheado
-  const resolveUnmatched = (
-    index: number,
-    resolution: UnmatchedResolution['resolution']
-  ) => {
-    setUnmatchedResolutions((prev) =>
-      prev.map((item, i) => (i === index ? { ...item, resolution } : item))
+    if (results.length === 0) {
+      setPasteError('Todos los de esa lista ya están cargados.')
+      return
+    }
+    setItems(
+      results.map(({ entry, player }) => ({
+        entry,
+        isRecognized: player !== null,
+        choice: player && { type: 'existing', player, saveAlias: false },
+      }))
     )
   }
 
-  // Verificar si todos los unmatched están resueltos
-  const allResolved = unmatchedResolutions.every((r) => r.resolution !== null)
-
-  // Confirmar registros
-  const handleConfirm = async () => {
-    setIsProcessing(true)
-
+  const handlePaste = async () => {
     try {
-      const toRegister: Array<{ player: Player; displayName: string }> = []
+      const copied = await navigator.clipboard.readText()
+      setText(copied)
+      handleRead(copied)
+    } catch {
+      setPasteError('El celular no dejó leer lo copiado. Mantené apretado el cuadro y tocá Pegar.')
+    }
+  }
 
-      // Resolver evento si se detecto header
-      const tournamentInfo: TournamentInfo = {}
-      if (detectedHeader?.seasonType && detectedHeader?.eventNumber) {
+  const choose = (index: number, choice: Choice | null) => {
+    setItems((prev) => prev && prev.map((item, i) => (i === index ? { ...item, choice } : item)))
+  }
+
+  const handleConfirm = async (choices: { choice: Choice; writtenAs?: string }[]) => {
+    setIsSaving(true)
+    setSaveError(null)
+    try {
+      const toRegister = new Map<string, Player>()
+      for (const { choice, writtenAs } of choices) {
+        if (choice.type === 'existing') {
+          toRegister.set(choice.player.id, choice.player)
+          if (choice.saveAlias && writtenAs) await createAlias(choice.player.id, writtenAs)
+        }
+        if (choice.type === 'new') {
+          const created = createdRef.current.get(choice.name) ?? (await createPlayer(choice.name))
+          if (!created) {
+            setSaveError(`No se pudo crear a ${choice.name}. Revisá la conexión y probá de nuevo.`)
+            return
+          }
+          if (!createdRef.current.has(choice.name)) {
+            createdRef.current.set(choice.name, created)
+            // Guardar el nombre del WhatsApp como alias si es diferente
+            if (writtenAs && writtenAs.toLowerCase() !== choice.name.toLowerCase()) {
+              await createAlias(created.id, writtenAs)
+            }
+          }
+          toRegister.set(created.id, created)
+        }
+      }
+
+      const target = isLoaded ? null : (night ?? headerNight)
+      const tournamentInfo = target && toTournamentInfo(target)
+      if (target?.eventNumber && tournamentInfo) {
         try {
-          const resolved = await resolveEvent(
-            detectedHeader.seasonType,
-            detectedHeader.eventNumber
-          )
+          const resolved = await resolveEvent(target.seasonType, target.eventNumber)
           tournamentInfo.eventId = resolved.event.id
           tournamentInfo.seasonName = resolved.season.name
         } catch (err) {
           console.error('[Registration] Error resolviendo evento:', err)
-          // Continuar sin eventId — el auto-resolve lo reintentará al cargar
-        }
-        tournamentInfo.tournamentName = getSeasonDisplayName(detectedHeader.seasonType)
-        tournamentInfo.eventNumber = detectedHeader.eventNumber
-        if (detectedHeader.totalEvents !== null) {
-          tournamentInfo.totalEvents = detectedHeader.totalEvents
+          // Continuar sin eventId: se reintenta solo al cargar el torneo
         }
       }
 
-      // Agregar los matched directamente
-      for (const result of matchResults) {
-        if (result.player) {
-          toRegister.push({
-            player: result.player,
-            displayName: result.entry.normalizedName,
-          })
-        }
-      }
-
-      // Procesar los unmatched resueltos
-      for (const { entry, resolution } of unmatchedResolutions) {
-        if (!resolution) continue
-
-        if (resolution.type === 'existing') {
-          // Usar jugador existente
-          toRegister.push({
-            player: resolution.player,
-            displayName: entry.normalizedName,
-          })
-
-          // Guardar alias si se marco
-          if (resolution.saveAlias) {
-            await createAlias(resolution.player.id, entry.normalizedName)
-          }
-        } else if (resolution.type === 'new') {
-          // Crear nuevo jugador
-          const newPlayer = await createPlayer(resolution.officialName)
-          if (newPlayer) {
-            toRegister.push({
-              player: newPlayer,
-              displayName: entry.normalizedName,
-            })
-
-            // Guardar el nombre del WhatsApp como alias si es diferente
-            if (
-              entry.normalizedName.toLowerCase() !==
-              resolution.officialName.toLowerCase()
-            ) {
-              await createAlias(newPlayer.id, entry.normalizedName)
-            }
-          }
-        }
-      }
-
-      onRegister(toRegister, tournamentInfo)
+      // Nombre oficial, no el alias de WhatsApp
+      onRegister([...toRegister.values()].map(({ id, name }) => ({ id, name })), tournamentInfo)
     } finally {
-      setIsProcessing(false)
+      setIsSaving(false)
     }
   }
 
-  if (loading) {
+  if (loading || error) {
     return (
-      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-        <div className="bg-gray-800 rounded-lg p-6">
-          <p className="text-white">Cargando jugadores...</p>
-        </div>
-      </div>
+      <Sheet title="Cargar jugadores" onClose={onClose}>
+        <p className="pb-4 text-lg">
+          {loading
+            ? 'Buscando a los jugadores...'
+            : 'No se pudo leer la lista de jugadores. Revisá la conexión, cerrá y probá de nuevo.'}
+        </p>
+      </Sheet>
     )
   }
 
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-gray-800 rounded-lg w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex justify-between items-center p-4 border-b border-gray-700">
-          <h2 className="text-lg font-medium text-white">
-            {state === 'input' ? 'Pegar Lista de WhatsApp' : 'Confirmar Jugadores'}
-          </h2>
-          <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-white text-xl"
-          >
-            ×
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-4">
-          {state === 'input' ? (
-            <InputView
-              value={inputText}
-              onChange={setInputText}
-              onSubmit={handleParse}
-            />
-          ) : (
-            <ReviewView
-              matchResults={matchResults}
-              unmatchedResolutions={unmatchedResolutions}
-              players={players}
-              onResolve={resolveUnmatched}
-              detectedHeader={detectedHeader}
-            />
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-3 p-4 border-t border-gray-700">
-          {state === 'review' && (
-            <button
-              onClick={() => setState('input')}
-              className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-white"
-            >
-              ← Volver
-            </button>
-          )}
-          <button
-            onClick={onClose}
-            className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-white"
-          >
-            Cancelar
-          </button>
-          {state === 'review' && (
-            <button
-              onClick={handleConfirm}
-              disabled={!allResolved || isProcessing}
-              className="px-4 py-2 bg-green-600 hover:bg-green-500 disabled:bg-gray-600 disabled:cursor-not-allowed rounded text-white font-medium"
-            >
-              {isProcessing ? 'Procesando...' : `Registrar ${matchResults.length} jugadores`}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// Vista de input
-function InputView({
-  value,
-  onChange,
-  onSubmit,
-}: {
-  value: string
-  onChange: (v: string) => void
-  onSubmit: () => void
-}) {
-  return (
-    <div className="space-y-4">
-      <p className="text-gray-400 text-sm">
-        Pegá la lista del grupo de WhatsApp. Se detectarán automáticamente los
-        jugadores numerados.
-      </p>
-      <textarea
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={`Ejemplo:\n 1. Chuchak\n 2. Tala\n 3. 🦈\n...`}
-        className="w-full h-64 px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white placeholder-gray-500 font-mono text-sm resize-none"
-        autoFocus
-      />
-      <button
-        onClick={onSubmit}
-        disabled={!value.trim()}
-        className="w-full px-4 py-3 bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 rounded text-white font-medium"
-      >
-        Procesar Lista
-      </button>
-    </div>
-  )
-}
-
-// Vista de review
-function ReviewView({
-  matchResults,
-  unmatchedResolutions,
-  players,
-  onResolve,
-  detectedHeader,
-}: {
-  matchResults: MatchResult[]
-  unmatchedResolutions: UnmatchedResolution[]
-  players: Player[]
-  onResolve: (index: number, resolution: UnmatchedResolution['resolution']) => void
-  detectedHeader: ParsedHeader | null
-}) {
-  const matched = matchResults.filter((r) => r.player !== null)
-
-  return (
-    <div className="space-y-6">
-      {/* Torneo detectado */}
-      {detectedHeader?.seasonType && (
-        <DetectedTournament header={detectedHeader} />
-      )}
-
-      {/* Matched */}
-      {matched.length > 0 && (
-        <div>
-          <h3 className="text-sm font-medium text-green-400 mb-2">
-            ✓ Reconocidos ({matched.length})
-          </h3>
-          <div className="space-y-1">
-            {matched.map((result, i) => (
-              <div
-                key={i}
-                className="flex items-center gap-2 text-sm bg-gray-700/50 rounded px-3 py-2"
-              >
-                <span className="text-gray-400">{result.entry.normalizedName}</span>
-                <span className="text-gray-600">→</span>
-                <span className="text-white">{result.player!.name}</span>
-                {result.confidence === 'alias' && (
-                  <span className="text-xs text-gray-500">(alias)</span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Unmatched */}
-      {unmatchedResolutions.length > 0 && (
-        <div>
-          <h3 className="text-sm font-medium text-yellow-400 mb-2">
-            ⚠ Requieren asignación ({unmatchedResolutions.length})
-          </h3>
-          <div className="space-y-3">
-            {unmatchedResolutions.map((item, index) => (
-              <UnmatchedItem
-                key={index}
-                entry={item.entry}
-                resolution={item.resolution}
-                players={players}
-                onResolve={(r) => onResolve(index, r)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// Item no matcheado
-function UnmatchedItem({
-  entry,
-  resolution,
-  players,
-  onResolve,
-}: {
-  entry: ParsedEntry
-  resolution: UnmatchedResolution['resolution']
-  players: Player[]
-  onResolve: (r: UnmatchedResolution['resolution']) => void
-}) {
-  const [showDropdown, setShowDropdown] = useState(false)
-  const [showNewForm, setShowNewForm] = useState(false)
-  const [newName, setNewName] = useState('')
-  const [saveAlias, setSaveAlias] = useState(true)
-
-  const handleSelectExisting = (player: Player) => {
-    onResolve({ type: 'existing', player, saveAlias })
-    setShowDropdown(false)
-  }
-
-  const handleCreateNew = () => {
-    if (newName.trim()) {
-      onResolve({ type: 'new', officialName: newName.trim() })
-      setShowNewForm(false)
-    }
-  }
-
-  if (resolution) {
-    // Mostrar resolución
+  if (items) {
+    const chosen = items.flatMap(({ entry, choice }) =>
+      choice && choice.type !== 'skip' ? [{ choice, writtenAs: entry.normalizedName }] : []
+    )
+    const pending = items.filter((item) => item.choice === null).length
     return (
-      <div className="flex items-center gap-2 text-sm bg-gray-700/50 rounded px-3 py-2">
-        <span className="text-gray-400">{entry.normalizedName}</span>
-        <span className="text-gray-600">→</span>
-        <span className="text-white">
-          {resolution.type === 'existing'
-            ? resolution.player.name
-            : `${resolution.officialName} (nuevo)`}
-        </span>
+      <Sheet
+        title="Revisá la lista"
+        onClose={onClose}
+        footer={
+          <>
+            <SaveError message={saveError} />
+            <div className="grid grid-cols-[1fr_1.8fr] gap-3">
+              <button onClick={() => setItems(null)} className="btn btn-linea btn-grande">
+                Volver
+              </button>
+              <button
+                onClick={() => void handleConfirm(chosen)}
+                disabled={pending > 0 || chosen.length === 0 || isSaving}
+                className="btn btn-hueso btn-grande"
+              >
+                {isSaving
+                  ? 'Cargando...'
+                  : pending > 0
+                    ? `Falta aclarar ${pending}`
+                    : `Cargar ${countPlayers(chosen.length)}`}
+              </button>
+            </div>
+          </>
+        }
+      >
+        {!isLoaded && <DetectedTournament night={night} headerNight={headerNight} />}
+        {items.map(
+          (item, index) =>
+            !item.isRecognized && (
+              <UnknownEntry
+                key={index}
+                item={item}
+                players={available}
+                onChoose={(choice) => choose(index, choice)}
+              />
+            )
+        )}
+        <h3 className="mt-2 mb-1 font-semibold">
+          Reconocidos: {items.filter((item) => item.isRecognized).length}
+        </h3>
+        <ul className="grid grid-cols-2 gap-x-4">
+          {items.map(
+            ({ entry, isRecognized, choice }, index) =>
+              isRecognized &&
+              choice?.type === 'existing' && (
+                <li key={index} className="border-b border-linea py-1.5 wrap-anywhere">
+                  <span className="font-bold">{choice.player.name}</span>
+                  {choice.player.name.toLowerCase() !== entry.normalizedName.toLowerCase() && (
+                    <span className="block text-sm text-apagado">dice {entry.normalizedName}</span>
+                  )}
+                </li>
+              )
+          )}
+        </ul>
+      </Sheet>
+    )
+  }
+
+  const togglePicked = (player: Player) => {
+    setPicked((prev) =>
+      prev.some((c) => c.type === 'existing' && c.player.id === player.id)
+        ? prev.filter((c) => !(c.type === 'existing' && c.player.id === player.id))
+        : [...prev, { type: 'existing', player, saveAlias: false }]
+    )
+  }
+  const pickedIds = new Set(picked.flatMap((c) => (c.type === 'existing' ? [c.player.id] : [])))
+  const newNames = picked.flatMap((c) => (c.type === 'new' ? [c.name] : []))
+
+  return (
+    <Sheet
+      title={registeredPlayers.length > 0 ? 'Agregar jugadores' : 'Cargar jugadores'}
+      onClose={onClose}
+      footer={
+        mode === 'pick' ? (
+          <>
+            <SaveError message={saveError} />
+            <button
+              onClick={() => void handleConfirm(picked.map((choice) => ({ choice })))}
+              disabled={picked.length === 0 || isSaving}
+              className="btn btn-hueso btn-grande w-full"
+            >
+              {isSaving
+                ? 'Agregando...'
+                : picked.length === 0
+                  ? 'Elegí a quién agregar'
+                  : `Agregar ${countPlayers(picked.length)}`}
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      <div className="mb-4 grid grid-cols-2 gap-2">
         <button
-          onClick={() => onResolve(null)}
-          className="ml-auto text-gray-500 hover:text-white text-xs"
+          onClick={() => setMode('paste')}
+          aria-pressed={mode === 'paste'}
+          className={`btn ${mode === 'paste' ? 'btn-hueso' : 'btn-linea'}`}
         >
+          Lista de WhatsApp
+        </button>
+        <button
+          onClick={() => setMode('pick')}
+          aria-pressed={mode === 'pick'}
+          className={`btn ${mode === 'pick' ? 'btn-hueso' : 'btn-linea'}`}
+        >
+          Elegir uno por uno
+        </button>
+      </div>
+
+      {mode === 'paste' ? (
+        <div className="grid gap-3 pb-[env(safe-area-inset-bottom)]">
+          <p>Copiá la lista del grupo de WhatsApp y volvé acá.</p>
+          <button onClick={() => void handlePaste()} className="btn btn-hueso btn-grande">
+            Pegar la lista copiada
+          </button>
+          {pasteError && (
+            <p role="alert" className="font-semibold">
+              {pasteError}
+            </p>
+          )}
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={'O pegala o escribila acá:\n1. Tala\n2. Yamo\n3. Santi'}
+            aria-label="Lista de jugadores"
+            className="campo h-40 resize-none"
+          />
+          {text.trim() && (
+            <button onClick={() => handleRead(text)} className="btn btn-linea btn-grande">
+              Leer lo que está escrito
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {newNames.length > 0 && (
+            <ul className="mb-3">
+              {newNames.map((name) => (
+                <li key={name} className="flex items-center gap-3 border-b border-linea">
+                  <span className="flex-1 text-lg font-bold">{name} (nuevo)</span>
+                  <button
+                    onClick={() =>
+                      setPicked((prev) => prev.filter((c) => c.type !== 'new' || c.name !== name))
+                    }
+                    className="btn px-2 underline underline-offset-4"
+                  >
+                    Quitar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <PlayerSearch
+            players={available}
+            placeholder="Buscar por nombre"
+            showAll
+            renderPlayer={(player) => (
+              <label className="flex min-h-13 cursor-pointer items-center gap-3 text-lg font-bold">
+                <input
+                  type="checkbox"
+                  checked={pickedIds.has(player.id)}
+                  onChange={() => togglePicked(player)}
+                  className="h-6 w-6 accent-hueso"
+                />
+                {player.name}
+              </label>
+            )}
+            renderNew={(name) =>
+              !newNames.includes(name) && (
+                <button
+                  onClick={() => setPicked((prev) => [...prev, { type: 'new', name }])}
+                  className="btn btn-linea mt-3 w-full"
+                >
+                  Crear a “{name}” como jugador nuevo
+                </button>
+              )
+            }
+          />
+        </>
+      )}
+    </Sheet>
+  )
+}
+
+/** Un nombre de la lista que no está en la base: hay que decir quién es. */
+function UnknownEntry({
+  item: { entry, choice },
+  players,
+  onChoose,
+}: {
+  item: ReviewItem
+  players: Player[]
+  onChoose: (choice: Choice | null) => void
+}) {
+  const [saveAlias, setSaveAlias] = useState(true)
+  const written = entry.normalizedName
+
+  if (choice) {
+    const getAnswer = () => {
+      if (choice.type === 'existing') return `es ${choice.player.name}`
+      return choice.type === 'new' ? 'es nuevo' : 'no se carga'
+    }
+    return (
+      <div className="mb-2 flex items-center gap-3 rounded-xl border border-linea pl-4">
+        <p className="flex-1">
+          <strong>{written}</strong> {getAnswer()}
+        </p>
+        <button onClick={() => onChoose(null)} className="btn underline underline-offset-4">
           Cambiar
         </button>
       </div>
@@ -414,127 +392,75 @@ function UnmatchedItem({
   }
 
   return (
-    <div className="bg-gray-700 rounded-lg p-3 space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-white font-medium">{entry.normalizedName}</span>
-        <span className="text-xs text-gray-500">#{entry.lineNumber}</span>
+    <section className="mb-3 rounded-xl border-2 border-hueso p-4">
+      <h3 className="mb-3 text-lg font-extrabold">¿Quién es “{written}”?</h3>
+      <PlayerSearch
+        players={players}
+        placeholder="Buscar en la base"
+        renderPlayer={(player) => (
+          <button
+            onClick={() => onChoose({ type: 'existing', player, saveAlias })}
+            className="flex min-h-12 w-full items-center text-left text-lg font-bold"
+          >
+            {player.name}
+          </button>
+        )}
+      />
+      <label className="flex min-h-12 cursor-pointer items-center gap-3">
+        <input
+          type="checkbox"
+          checked={saveAlias}
+          onChange={(e) => setSaveAlias(e.target.checked)}
+          className="h-6 w-6 shrink-0 accent-hueso"
+        />
+        Recordarlo para la próxima lista
+      </label>
+      <div className="mt-1 grid grid-cols-2 gap-2">
+        <button onClick={() => onChoose({ type: 'new', name: written })} className="btn btn-linea">
+          Es alguien nuevo
+        </button>
+        <button onClick={() => onChoose({ type: 'skip' })} className="btn btn-linea">
+          No cargarlo
+        </button>
       </div>
+    </section>
+  )
+}
 
-      {!showDropdown && !showNewForm ? (
-        <div className="flex gap-2">
-          <button
-            onClick={() => setShowDropdown(true)}
-            className="flex-1 px-3 py-2 bg-gray-600 hover:bg-gray-500 rounded text-sm text-white"
-          >
-            Asignar a existente
-          </button>
-          <button
-            onClick={() => {
-              setNewName(entry.normalizedName)
-              setShowNewForm(true)
-            }}
-            className="flex-1 px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded text-sm text-white"
-          >
-            Crear nuevo
-          </button>
-        </div>
-      ) : showDropdown ? (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-2 text-sm text-gray-400">
-              <input
-                type="checkbox"
-                checked={saveAlias}
-                onChange={(e) => setSaveAlias(e.target.checked)}
-                className="rounded"
-              />
-              Guardar "{entry.normalizedName}" como alias
-            </label>
-          </div>
-          <div className="max-h-40 overflow-y-auto bg-gray-800 rounded">
-            {players.map((player) => (
-              <button
-                key={player.id}
-                onClick={() => handleSelectExisting(player)}
-                className="w-full text-left px-3 py-2 text-white hover:bg-gray-700 text-sm"
-              >
-                {player.name}
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={() => setShowDropdown(false)}
-            className="text-sm text-gray-500 hover:text-white"
-          >
-            Cancelar
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <p className="text-xs text-gray-400">
-            Ingresá el nombre oficial del jugador:
-          </p>
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Nombre oficial"
-            className="w-full px-3 py-2 bg-gray-800 border border-gray-600 rounded text-white text-sm"
-            autoFocus
-          />
-          <div className="flex gap-2">
-            <button
-              onClick={() => setShowNewForm(false)}
-              className="px-3 py-1 bg-gray-600 hover:bg-gray-500 rounded text-sm text-white"
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={handleCreateNew}
-              disabled={!newName.trim()}
-              className="px-3 py-1 bg-green-600 hover:bg-green-500 disabled:bg-gray-600 rounded text-sm text-white"
-            >
-              Crear
-            </button>
-          </div>
-        </div>
+/** Qué torneo se va a cargar, y un aviso si la lista dice otra cosa. */
+function DetectedTournament({
+  night,
+  headerNight,
+}: {
+  night: TournamentNight | null
+  headerNight: TournamentNight | null
+}) {
+  const target = night ?? headerNight
+  if (!target) return null
+
+  const differs = night !== null && headerNight !== null && !isSameNight(night, headerNight)
+  return (
+    <div className="mb-4">
+      <p>Se carga como {getNightTitle(target).replace(' · ', ', ')}.</p>
+      {differs && (
+        <p role="alert" className="mt-2 rounded-lg bg-hueso px-4 py-3 font-semibold text-tinta">
+          La lista dice {getNightTitle(headerNight).replace(' · ', ', ')}. Si es la correcta, cerrá
+          y tocá “Hoy se juega otra cosa”.
+        </p>
       )}
     </div>
   )
 }
 
-// Mostrar torneo detectado
-function DetectedTournament({ header }: { header: ParsedHeader }) {
-  const seasonName = getSeasonDisplayName(header.seasonType)
-
+function SaveError({ message }: { message: string | null }) {
+  if (!message) return null
   return (
-    <div className="bg-blue-900/30 border border-blue-700 rounded-lg p-3">
-      <div className="flex items-center gap-2">
-        <span className="text-lg">📅</span>
-        <div>
-          <div className="text-white font-medium">
-            {seasonName}
-            {header.eventNumber && ` - Fecha #${header.eventNumber}`}
-            {header.totalEvents && ` de ${header.totalEvents}`}
-          </div>
-          <div className="text-xs text-blue-300">
-            Detectado automaticamente
-          </div>
-        </div>
-      </div>
-    </div>
+    <p role="alert" className="mb-3 font-semibold">
+      {message}
+    </p>
   )
 }
 
-function getSeasonDisplayName(type: SeasonType | null): string {
-  switch (type) {
-    case 'apertura':
-      return 'Apertura'
-    case 'clausura':
-      return 'Clausura'
-    case 'summer':
-      return 'Summer Cup'
-    default:
-      return 'Torneo'
-  }
+function countPlayers(count: number): string {
+  return count === 1 ? '1 jugador' : `${count} jugadores`
 }

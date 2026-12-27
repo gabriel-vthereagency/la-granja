@@ -1,5 +1,5 @@
-import type { LiveTournamentState } from '@lagranja/types'
-import { TOURNAMENT_CONFIG } from '@lagranja/types'
+import type { LiveTournamentState, TournamentFormat } from '@lagranja/types'
+import { getFormat } from './formats'
 
 export interface TournamentStats {
   playersRegistered: number
@@ -12,15 +12,21 @@ export interface TournamentStats {
 }
 
 export function calculateTournamentStats(
-  state: LiveTournamentState
+  state: LiveTournamentState,
+  format: TournamentFormat = 'regular'
 ): TournamentStats {
+  const { fixedChips, startingStack } = getFormat(format)
   const playersRegistered = state.players.length
   const playersActive = state.players.filter((p) => p.status === 'active').length
   const playersEliminated = state.players.filter((p) => p.status === 'eliminated').length
   const totalRebuys = state.totalRebuys
 
-  // Fichas totales = (entradas + recompras) * stack inicial
-  const totalChips = (playersRegistered + totalRebuys) * TOURNAMENT_CONFIG.startingStack
+  // Fichas totales = (entradas + recompras) * stack inicial, salvo en las
+  // finales, que se juegan con un total fijo repartido según los puntos
+  const totalChips =
+    fixedChips !== null && playersRegistered > 0
+      ? fixedChips
+      : (playersRegistered + totalRebuys) * startingStack
 
   // Pozo = 100% de (entradas + recompras) * valor de la caja
   const prizePool = (playersRegistered + totalRebuys) * state.buyInAmount

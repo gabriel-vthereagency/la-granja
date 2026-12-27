@@ -1,11 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
+import type { TournamentFormat } from '@lagranja/types'
 import { supabase } from '../lib/supabase'
 
 export interface LiveTournamentData {
   isLive: boolean
-  eventNumber: number
-  seasonName: string
-  tournamentName: string
+  format: TournamentFormat | null
+  eventNumber: number | null
+  totalEvents: number | null
+  seasonName: string | null
+  tournamentName: string | null
   currentLevel: number
   timeRemaining: number
   isPaused: boolean
@@ -57,9 +60,11 @@ export function useLiveTournament() {
 
       setData({
         isLive: true,
-        eventNumber: stateRow.event_number ?? 0,
-        seasonName: stateRow.season_name ?? '',
-        tournamentName: stateRow.tournament_name ?? '',
+        format: stateRow.format ?? null,
+        eventNumber: stateRow.event_number ?? null,
+        totalEvents: stateRow.total_events ?? null,
+        seasonName: stateRow.season_name ?? null,
+        tournamentName: stateRow.tournament_name ?? null,
         currentLevel: stateRow.current_level ?? 0,
         timeRemaining: stateRow.time_remaining ?? 0,
         isPaused,

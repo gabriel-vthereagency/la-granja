@@ -1,10 +1,19 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import type { LiveTournamentState, LivePlayer, GamePhase } from '@lagranja/types'
+import type {
+  LiveTournamentState,
+  LivePlayer,
+  GamePhase,
+  TournamentFormat,
+} from '@lagranja/types'
 import {
   BLIND_STRUCTURE,
-  getPointsForResults,
-  calculatePrizePool,
+  getFormat,
+  getLiveFormat,
+  getNightResults,
+  isResetRow,
+  toLivePlayers,
   type SeasonType,
+  type TournamentNight,
 } from '@lagranja/core'
 import { supabase } from '../lib/supabase'
 import type { RealtimeChannel } from '@supabase/supabase-js'
@@ -26,14 +35,35 @@ const DEFAULT_STATE: LiveTournamentState = {
   seasonName: null,
   eventNumber: null,
   totalEvents: null,
+  format: null,
   updatedAt: new Date(),
 }
 
-export function useTournamentControl() {
+/** Cuánto faltaba y cuándo se supo. La cuenta regresiva del control sale de acá. */
+export interface ClockAnchor {
+  seconds: number
+  at: number
+}
+
+/** Segundos que faltan ahora. El reloj de verdad es el del timer: esto lo sigue. */
+export function getClockSeconds(anchor: ClockAnchor, isPaused: boolean): number {
+  if (isPaused) return anchor.seconds
+  return Math.max(0, anchor.seconds - Math.floor((Date.now() - anchor.at) / 1000))
+}
+
+interface ClockRow {
+  time: number
+  level: number
+  paused: boolean
+}
+
+export function useTournamentControl(tonight: TournamentNight | null) {
   const { resolveEvent } = useSeasons()
   const [state, setState] = useState<LiveTournamentState>(DEFAULT_STATE)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const format = getLiveFormat(state, tonight)
+  const { blinds, countsBounties } = getFormat(format)
   const stateIdRef = useRef<string | null>(null)
   const resolvingEventRef = useRef(false)
   // Copia de los jugadores actuales para validar duplicados sin depender del closure
@@ -42,8 +72,25 @@ export function useTournamentControl() {
     playersRef.current = state.players
   }, [state.players])
 
-  // Control NO maneja countdown - solo Timer lo hace
-  // Control solo muestra el estado y envía comandos
+  // El control no maneja la cuenta regresiva: la lleva el timer, que guarda el
+  // tiempo cada 10 segundos. Acá solo se la sigue entre un aviso y el otro.
+  const [clock, setClock] = useState<ClockAnchor>(() => ({
+    seconds: DEFAULT_STATE.timeRemaining,
+    at: Date.now(),
+  }))
+  const clockRowRef = useRef<ClockRow>({ time: -1, level: 0, paused: true })
+  const trackClock = useCallback((row: ClockRow) => {
+    const before = clockRowRef.current
+    clockRowRef.current = row
+    const resumed = before.paused && !row.paused
+    if (row.time !== before.time || row.level !== before.level || resumed) {
+      setClock({ seconds: row.time, at: Date.now() })
+    } else if (row.paused && !before.paused) {
+      // Recién pausado: queda donde estaba hasta que el timer mande el exacto
+      setClock((prev) => ({ seconds: getClockSeconds(prev, false), at: Date.now() }))
+    }
+  }, [])
+
   const channelRef = useRef<RealtimeChannel | null>(null)
 
   // Realtime subscription para ver actualizaciones del Timer
@@ -58,14 +105,7 @@ export function useTournamentControl() {
         .select('*')
         .eq('tournament_state_id', stateIdRef.current)
 
-      const players: LivePlayer[] = (playersData ?? []).map((p) => ({
-        id: p.id,
-        playerId: p.player_id ?? p.id,
-        name: p.name,
-        status: p.status as 'active' | 'eliminated',
-        position: p.position,
-        hasRebuy: p.has_rebuy,
-      }))
+      const players = toLivePlayers(playersData)
 
       const totalRebuys = players.filter((p) => p.hasRebuy).length
       setState((prev) => ({ ...prev, players, totalRebuys }))
@@ -84,17 +124,13 @@ export function useTournamentControl() {
         },
         (payload) => {
           const stateData = payload.new as Record<string, unknown>
-          console.log('[Control] State update received:', stateData)
+          trackClock({
+            time: stateData.time_remaining as number,
+            level: stateData.current_level as number,
+            paused: stateData.is_paused as boolean,
+          })
 
-          // Detectar RESET (currentLevel=0, championId=null, eventId=null)
-          const isReset =
-            stateData.current_level === 0 &&
-            stateData.champion_id === null &&
-            stateData.event_id === null &&
-            stateData.game_phase === 'normal'
-
-          if (isReset) {
-            console.log('[Control] Reset detected, clearing state')
+          if (isResetRow(stateData)) {
             const firstLevelDuration = BLIND_STRUCTURE[0]?.durationSec ?? 720
             setState((prev) => ({
               ...prev,
@@ -111,8 +147,11 @@ export function useTournamentControl() {
               seasonName: null,
               eventNumber: null,
               totalEvents: null,
+              format: null,
               updatedAt: new Date(stateData.updated_at as string),
             }))
+            // El reset ya borró a los jugadores; si no fue un reset, vuelven
+            void loadPlayers()
             return
           }
 
@@ -130,6 +169,7 @@ export function useTournamentControl() {
             seasonName: stateData.season_name !== undefined ? (stateData.season_name as string | null) : prev.seasonName,
             eventNumber: stateData.event_number !== undefined ? (stateData.event_number as number | null) : prev.eventNumber,
             totalEvents: stateData.total_events !== undefined ? (stateData.total_events as number | null) : prev.totalEvents,
+            format: stateData.format !== undefined ? (stateData.format as TournamentFormat | null) : prev.format,
             updatedAt: new Date(stateData.updated_at as string),
           }))
         }
@@ -149,10 +189,7 @@ export function useTournamentControl() {
           table: 'live_tournament_players',
           filter: `tournament_state_id=eq.${stateIdRef.current}`,
         },
-        () => {
-          console.log('[Control] Players changed, reloading...')
-          loadPlayers()
-        }
+        () => void loadPlayers()
       )
       .subscribe((status) => {
         console.log('[Control] Players subscription status:', status)
@@ -164,91 +201,102 @@ export function useTournamentControl() {
       stateChannel.unsubscribe()
       playersChannel.unsubscribe()
     }
-  }, [loading])
+  }, [loading, trackClock])
 
-  // Cargar estado inicial
-  useEffect(() => {
-    const fetchInitialState = async () => {
-      try {
-        let { data: stateData, error: fetchError } = await supabase
-          .from('live_tournament_state')
-          .select('*')
-          .limit(1)
-          .single()
+  // Leer el torneo de la base: al abrir y cada vez que el control vuelve a la vista
+  const refresh = useCallback(async () => {
+    try {
+      let { data: stateData, error: fetchError } = await supabase
+        .from('live_tournament_state')
+        .select('*')
+        .limit(1)
+        .single()
 
-        if (fetchError) {
-          if (fetchError.code === 'PGRST116') {
-            // No hay registro, crear uno nuevo
-            const { data: newData, error: insertError } = await supabase
-              .from('live_tournament_state')
-              .insert({
-                current_level: 0,
-                time_remaining: BLIND_STRUCTURE[0]?.durationSec ?? 720,
-                is_paused: true,
-                buy_in_amount: 12000,
-              })
-              .select()
-              .single()
+      if (fetchError) {
+        if (fetchError.code === 'PGRST116') {
+          // No hay registro, crear uno nuevo
+          const { data: newData, error: insertError } = await supabase
+            .from('live_tournament_state')
+            .insert({
+              current_level: 0,
+              time_remaining: BLIND_STRUCTURE[0]?.durationSec ?? 720,
+              is_paused: true,
+              buy_in_amount: 12000,
+            })
+            .select()
+            .single()
 
-            if (insertError) throw insertError
-            stateData = newData
-          } else {
-            throw fetchError
-          }
+          if (insertError) throw insertError
+          stateData = newData
+        } else {
+          throw fetchError
         }
-
-        if (stateData) {
-          stateIdRef.current = stateData.id
-
-          // Cargar jugadores
-          const { data: playersData } = await supabase
-            .from('live_tournament_players')
-            .select('*')
-            .eq('tournament_state_id', stateData.id)
-
-          const players: LivePlayer[] = (playersData ?? []).map((p) => ({
-            id: p.id, // UUID de live_tournament_players
-            playerId: p.player_id ?? p.id, // ID del jugador en tabla players
-            name: p.name,
-            status: p.status as 'active' | 'eliminated',
-            position: p.position,
-            hasRebuy: p.has_rebuy,
-          }))
-
-          const totalRebuys = players.filter((p) => p.hasRebuy).length
-
-          setState({
-            id: stateData.id,
-            eventId: stateData.event_id,
-            currentLevel: stateData.current_level,
-            timeRemaining: stateData.time_remaining,
-            isPaused: stateData.is_paused,
-            gamePhase: (stateData.game_phase as GamePhase) ?? 'normal',
-            championId: stateData.champion_id,
-            championName: stateData.champion_name,
-            players,
-            totalRebuys,
-            buyInAmount: stateData.buy_in_amount ?? 12000,
-            tournamentName: stateData.tournament_name ?? null,
-            seasonName: stateData.season_name ?? null,
-            eventNumber: stateData.event_number ?? null,
-            totalEvents: stateData.total_events ?? null,
-            updatedAt: new Date(stateData.updated_at),
-          })
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Error loading tournament state')
-      } finally {
-        setLoading(false)
       }
-    }
 
-    fetchInitialState()
-  }, [])
+      if (stateData) {
+        stateIdRef.current = stateData.id
+
+        // Cargar jugadores
+        const { data: playersData } = await supabase
+          .from('live_tournament_players')
+          .select('*')
+          .eq('tournament_state_id', stateData.id)
+
+        const players = toLivePlayers(playersData)
+
+        const totalRebuys = players.filter((p) => p.hasRebuy).length
+
+        trackClock({
+          time: stateData.time_remaining,
+          level: stateData.current_level,
+          paused: stateData.is_paused,
+        })
+        setState({
+          id: stateData.id,
+          eventId: stateData.event_id,
+          currentLevel: stateData.current_level,
+          timeRemaining: stateData.time_remaining,
+          isPaused: stateData.is_paused,
+          gamePhase: (stateData.game_phase as GamePhase) ?? 'normal',
+          championId: stateData.champion_id,
+          championName: stateData.champion_name,
+          players,
+          totalRebuys,
+          buyInAmount: stateData.buy_in_amount ?? 12000,
+          tournamentName: stateData.tournament_name ?? null,
+          seasonName: stateData.season_name ?? null,
+          eventNumber: stateData.event_number ?? null,
+          totalEvents: stateData.total_events ?? null,
+          format: stateData.format ?? null,
+          updatedAt: new Date(stateData.updated_at),
+        })
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo leer el torneo.'))
+    } finally {
+      setLoading(false)
+    }
+  }, [trackClock])
+
+  useEffect(() => {
+    void refresh()
+
+    // Con el celular bloqueado no llegan los cambios: al volver se lee todo de nuevo
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    const handleOnline = () => void refresh()
+    document.addEventListener('visibilitychange', handleVisible)
+    window.addEventListener('online', handleOnline)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisible)
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [refresh])
 
   // Actualizar estado en Supabase
-  const updateState = useCallback(async (updates: Partial<LiveTournamentState>) => {
-    if (!stateIdRef.current) return
+  const updateState = useCallback(async (updates: Partial<LiveTournamentState>): Promise<boolean> => {
+    if (!stateIdRef.current) return false
 
     const dbUpdates: Record<string, unknown> = {}
 
@@ -264,6 +312,7 @@ export function useTournamentControl() {
     if (updates.seasonName !== undefined) dbUpdates.season_name = updates.seasonName
     if (updates.eventNumber !== undefined) dbUpdates.event_number = updates.eventNumber
     if (updates.totalEvents !== undefined) dbUpdates.total_events = updates.totalEvents
+    if (updates.format !== undefined) dbUpdates.format = updates.format
 
     try {
       const { error: updateError } = await supabase
@@ -274,43 +323,49 @@ export function useTournamentControl() {
       if (updateError) throw updateError
 
       // Actualizar estado local
+      const row = clockRowRef.current
+      trackClock({
+        time: updates.timeRemaining ?? row.time,
+        level: updates.currentLevel ?? row.level,
+        paused: updates.isPaused ?? row.paused,
+      })
       setState((prev) => ({ ...prev, ...updates, updatedAt: new Date() }))
+      return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error updating state')
+      setError(getErrorMessage(err, 'No se pudo guardar el cambio.'))
+      return false
     }
-  }, [])
+  }, [trackClock])
 
   // Controles del reloj
   const play = useCallback(() => updateState({ isPaused: false }), [updateState])
   const pause = useCallback(() => updateState({ isPaused: true }), [updateState])
 
-  const nextLevel = useCallback(() => {
-    const nextIndex = state.currentLevel + 1
-    if (nextIndex < BLIND_STRUCTURE.length) {
-      const nextLevelData = BLIND_STRUCTURE[nextIndex]
-      updateState({
-        currentLevel: nextIndex,
-        timeRemaining: nextLevelData?.durationSec ?? 720,
-        isPaused: false, // Auto-play al cambiar nivel
+  // Al cambiar de nivel el reloj arranca solo
+  const goToLevel = useCallback(
+    (index: number) => {
+      const level = blinds[index]
+      if (!level) return Promise.resolve(false)
+      return updateState({
+        currentLevel: index,
+        timeRemaining: level.durationSec,
+        isPaused: false,
       })
-    }
-  }, [state.currentLevel, updateState])
+    },
+    [blinds, updateState]
+  )
 
-  const prevLevel = useCallback(() => {
-    const prevIndex = state.currentLevel - 1
-    if (prevIndex >= 0) {
-      const prevLevelData = BLIND_STRUCTURE[prevIndex]
-      updateState({
-        currentLevel: prevIndex,
-        timeRemaining: prevLevelData?.durationSec ?? 720,
-        isPaused: false, // Auto-play al cambiar nivel
-      })
-    }
-  }, [state.currentLevel, updateState])
+  // Deshacer un cambio de nivel: vuelve el nivel, el tiempo que faltaba y la pausa
+  const restoreLevel = useCallback(
+    (previous: Pick<LiveTournamentState, 'currentLevel' | 'timeRemaining' | 'isPaused'>) =>
+      updateState(previous),
+    [updateState]
+  )
 
   // Gestión de jugadores (guardar en DB)
-  const addPlayer = useCallback(async (player: LivePlayer) => {
-    if (!stateIdRef.current) return
+  // Devuelve el id de la fila, o null si no se pudo cargar
+  const addPlayer = useCallback(async (player: LivePlayer): Promise<string | null> => {
+    if (!stateIdRef.current) return null
 
     // Failsafe cliente: no permitir el mismo jugador dos veces en el torneo.
     // La DB también lo rechaza (migración 020), esto evita el round-trip.
@@ -321,7 +376,7 @@ export function useTournamentControl() {
     )
     if (duplicate) {
       setError(`${duplicate.name} ya está registrado en este torneo`)
-      return
+      return null
     }
 
     try {
@@ -348,12 +403,14 @@ export function useTournamentControl() {
           players: [...prev.players, newPlayer],
         }))
       }
+      return newId as unknown as string | null
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error adding player')
+      setError(getErrorMessage(err, `No se pudo cargar a ${player.name}.`))
+      return null
     }
   }, [])
 
-  const removePlayer = useCallback(async (id: string) => {
+  const removePlayer = useCallback(async (id: string): Promise<boolean> => {
     try {
       const { error: rpcError } = await supabase
         .rpc('remove_player', { p_player_id: id })
@@ -364,8 +421,10 @@ export function useTournamentControl() {
         ...prev,
         players: prev.players.filter((p) => p.id !== id),
       }))
+      return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error removing player')
+      setError(getErrorMessage(err, 'No se pudo sacar al jugador.'))
+      return false
     }
   }, [])
 
@@ -377,21 +436,28 @@ export function useTournamentControl() {
     return 'normal'
   }, [])
 
-  const eliminatePlayer = useCallback(async (id: string) => {
+  const eliminatePlayer = useCallback(async (
+    id: string,
+    eliminatedBy: string | null = null
+  ): Promise<boolean> => {
     try {
       // Posición se calcula atómicamente en el servidor (función SQL) para evitar
       // race conditions cuando múltiples dispositivos eliminan jugadores simultáneamente.
       // La función bloquea las filas del torneo con FOR UPDATE, garantizando que
       // dos eliminaciones concurrentes nunca obtengan la misma posición.
-      const { data: position, error: rpcError } = await supabase
-        .rpc('eliminate_player', { p_player_id: id })
+      const { data: position, error: rpcError } = countsBounties
+        ? await supabase.rpc('eliminate_player_by', {
+            p_player_id: id,
+            p_eliminated_by: eliminatedBy,
+          })
+        : await supabase.rpc('eliminate_player', { p_player_id: id })
 
       if (rpcError) throw rpcError
 
       // Actualizar estado local y calcular nueva fase
       setState((prev) => {
         const updatedPlayers = prev.players.map((p) =>
-          p.id === id ? { ...p, status: 'eliminated' as const, position } : p
+          p.id === id ? { ...p, status: 'eliminated' as const, position, eliminatedBy } : p
         )
         const activeCount = updatedPlayers.filter((p) => p.status === 'active').length
         const newPhase = determineGamePhase(activeCount)
@@ -446,12 +512,38 @@ export function useTournamentControl() {
           isPaused: newPhase === 'champion' ? true : prev.isPaused,
         }
       })
+      return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error eliminating player')
+      setError(getErrorMessage(err, 'No se pudo marcar la eliminación.'))
+      return false
     }
-  }, [determineGamePhase])
+  }, [countsBounties, determineGamePhase])
 
-  const addRebuy = useCallback(async (id: string) => {
+  // Corregir quién se llevó el bounty de un jugador ya eliminado
+  const setEliminatedBy = useCallback(async (
+    id: string,
+    eliminatedBy: string | null
+  ): Promise<boolean> => {
+    try {
+      const { error: updateError } = await supabase
+        .from('live_tournament_players')
+        .update({ eliminated_by: eliminatedBy })
+        .eq('id', id)
+
+      if (updateError) throw updateError
+
+      setState((prev) => ({
+        ...prev,
+        players: prev.players.map((p) => (p.id === id ? { ...p, eliminatedBy } : p)),
+      }))
+      return true
+    } catch (err) {
+      setError(getErrorMessage(err, 'No se pudo guardar el bounty.'))
+      return false
+    }
+  }, [])
+
+  const addRebuy = useCallback(async (id: string): Promise<boolean> => {
     try {
       const { error: updateError } = await supabase
         .from('live_tournament_players')
@@ -467,34 +559,53 @@ export function useTournamentControl() {
         ),
         totalRebuys: prev.totalRebuys + 1,
       }))
+      return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error adding rebuy')
+      setError(getErrorMessage(err, 'No se pudo guardar la recompra.'))
+      return false
     }
   }, [])
 
   // Deshacer eliminación (volver a activo)
-  const revertElimination = useCallback(async (id: string) => {
+  const revertElimination = useCallback(async (id: string): Promise<boolean> => {
     try {
       const { error: rpcError } = await supabase
         .rpc('revert_elimination', { p_player_id: id })
 
       if (rpcError) throw rpcError
 
-      setState((prev) => ({
-        ...prev,
-        players: prev.players.map((p) =>
-          p.id === id
-            ? { ...p, status: 'active' as const, position: null }
-            : p
-        ),
-      }))
+      const players = playersRef.current.map((p) =>
+        p.id === id
+          ? { ...p, status: 'active' as const, position: null, eliminatedBy: null }
+          : p
+      )
+      const activePlayers = players.filter((p) => p.status === 'active')
+      setState((prev) => ({ ...prev, players }))
+
+      // Si ya había campeón deja de serlo: hay que volver la fase atrás, o la
+      // próxima eliminación no lo anuncia
+      if (activePlayers.length === 2) {
+        const formerChampion = activePlayers.find((p) => p.id !== id)
+        if (formerChampion?.id) {
+          await supabase
+            .from('live_tournament_players')
+            .update({ position: null })
+            .eq('id', formerChampion.id)
+        }
+      }
+      return await updateState({
+        gamePhase: determineGamePhase(activePlayers.length),
+        championId: null,
+        championName: null,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error reverting elimination')
+      setError(getErrorMessage(err, 'No se pudo volver al jugador a la mesa.'))
+      return false
     }
-  }, [])
+  }, [determineGamePhase, updateState])
 
   // Deshacer rebuy
-  const revertRebuy = useCallback(async (id: string) => {
+  const revertRebuy = useCallback(async (id: string): Promise<boolean> => {
     try {
       const { error: updateError } = await supabase
         .from('live_tournament_players')
@@ -510,8 +621,10 @@ export function useTournamentControl() {
         ),
         totalRebuys: Math.max(0, prev.totalRebuys - 1),
       }))
+      return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error reverting rebuy')
+      setError(getErrorMessage(err, 'No se pudo quitar la recompra.'))
+      return false
     }
   }, [])
 
@@ -545,34 +658,18 @@ export function useTournamentControl() {
         return false
       }
 
-      // Obtener jugadores ordenados por posición
-      const playersWithPositions = state.players
-        .filter((p) => p.position !== null)
-        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-
-      // Calcular premios y puntos
-      const prizeBreakdown = calculatePrizePool(
-        state.players.length,
-        state.totalRebuys,
-        state.buyInAmount
-      )
-
-      const pointsByPosition = getPointsForResults(
-        playersWithPositions.map((p) => p.position ?? 0)
-      )
-
-      const results = playersWithPositions.map((player) => {
-        const position = player.position ?? 0
-        const prizeInfo = prizeBreakdown.prizes.find((p) => p.position === position)
-        return {
-          event_id: eventId,
-          player_id: player.playerId,
-          position,
-          rebuys: player.hasRebuy ? 1 : 0,
-          points: pointsByPosition.get(position) ?? 0,
-          prize: prizeInfo?.amount ?? 0,
-        }
-      })
+      const results = getNightResults(state.players, state.buyInAmount, format).map((r) => ({
+        event_id: eventId,
+        player_id: r.player.playerId,
+        position: r.position,
+        rebuys: r.player.hasRebuy ? 1 : 0,
+        points: r.points,
+        prize: r.prize,
+        ...(countsBounties && {
+          bounty_count: r.bounties,
+          bounty_credit_name: r.bountyTakenBy,
+        }),
+      }))
 
       // Insertar resultados (upsert para evitar duplicados)
       const { error: insertError } = await supabase
@@ -589,7 +686,7 @@ export function useTournamentControl() {
 
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error guardando resultados')
+      setError(getErrorMessage(err, 'No se pudieron guardar los resultados.'))
       return false
     }
   }, [
@@ -597,8 +694,9 @@ export function useTournamentControl() {
     state.eventId,
     state.eventNumber,
     state.players,
-    state.totalRebuys,
     state.buyInAmount,
+    format,
+    countsBounties,
     state.tournamentName,
     state.seasonName,
     updateState,
@@ -624,7 +722,7 @@ export function useTournamentControl() {
       })
       .catch((err) => {
         console.error('[Control] Error resolviendo evento automáticamente:', err)
-        setError(err instanceof Error ? err.message : 'Error resolviendo evento')
+        setError(getErrorMessage(err, 'No se pudo ubicar la fecha en la temporada.'))
       })
       .finally(() => {
         resolvingEventRef.current = false
@@ -637,6 +735,8 @@ export function useTournamentControl() {
     state.seasonName,
     updateState,
   ])
+
+  const clearError = useCallback(() => setError(null), [])
 
   // Reset torneo
   const resetTournament = useCallback(async () => {
@@ -667,6 +767,7 @@ export function useTournamentControl() {
           season_name: null,
           event_number: null,
           total_events: null,
+          format: null,
         })
         .eq('id', stateIdRef.current)
 
@@ -686,9 +787,10 @@ export function useTournamentControl() {
         seasonName: null,
         eventNumber: null,
         totalEvents: null,
+        format: null,
       }))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error resetting tournament')
+      setError(getErrorMessage(err, 'No se pudo borrar el torneo.'))
     }
   }, [])
 
@@ -706,7 +808,7 @@ export function useTournamentControl() {
 
       setState((prev) => ({ ...prev, eventId }))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error setting event')
+      setError(getErrorMessage(err, 'No se pudo asociar la fecha.'))
     }
   }, [])
 
@@ -718,27 +820,40 @@ export function useTournamentControl() {
       seasonName?: string | null
       eventNumber?: number | null
       totalEvents?: number | null
+      format?: TournamentFormat | null
     }) => {
       const hasUpdates = Object.values(info).some((value) => value !== undefined)
       if (!hasUpdates) return
-      await updateState(info)
+      // Cada formato tiene sus ciegas: antes de arrancar, el reloj se pone en
+      // la duración del primer nivel de lo que se va a jugar
+      const notStarted = state.currentLevel === 0 && state.isPaused
+      const firstLevel = info.format ? getFormat(info.format).blinds[0] : undefined
+      await updateState({
+        ...info,
+        ...(notStarted && firstLevel && { timeRemaining: firstLevel.durationSec }),
+      })
     },
-    [updateState]
+    [state.currentLevel, state.isPaused, updateState]
   )
 
   return {
     state,
+    format,
     loading,
     error,
+    clearError,
+    refresh,
     // Controles del reloj
+    clock,
     play,
     pause,
-    nextLevel,
-    prevLevel,
+    goToLevel,
+    restoreLevel,
     // Gestión de jugadores
     addPlayer,
     removePlayer,
     eliminatePlayer,
+    setEliminatedBy,
     addRebuy,
     // Deshacer
     revertElimination,
@@ -751,6 +866,17 @@ export function useTournamentControl() {
     // Resultados
     saveResults,
   }
+}
+
+/** Qué pasó, en criollo. Los avisos propios de la base ya vienen en castellano. */
+function getErrorMessage(err: unknown, fallback: string): string {
+  const message = String((err as { message?: unknown } | null)?.message ?? '')
+  if (/fetch|network|load failed/i.test(message)) {
+    return `${fallback} Se cortó la conexión: probá de nuevo.`
+  }
+  if (/ya está|ya no está/.test(message)) return message
+  console.error('[Control]', err)
+  return `${fallback} Probá de nuevo.`
 }
 
 function deriveSeasonType(name?: string | null): SeasonType | null {

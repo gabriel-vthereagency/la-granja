@@ -1,16 +1,10 @@
 import useSWR from 'swr'
 import { supabase } from '../lib/supabase'
 import type { Season } from '@lagranja/types'
+import { getTotalDates } from '@lagranja/core'
 
 export interface ActiveSeasonWithEvents extends Season {
   totalEvents: number
-}
-
-// Total de fechas por tipo de torneo (hardcodeado)
-const TOTAL_EVENTS_BY_TYPE: Record<string, number> = {
-  apertura: 20,
-  clausura: 20,
-  summer: 10,
 }
 
 // Order of the tournaments within a calendar year
@@ -61,8 +55,7 @@ async function fetchSeasons(): Promise<{ seasons: Season[]; activeSeason: Active
   let activeSeason: ActiveSeasonWithEvents | null = null
 
   if (active) {
-    const totalEvents = TOTAL_EVENTS_BY_TYPE[active.type] ?? 9
-    activeSeason = { ...active, totalEvents }
+    activeSeason = { ...active, totalEvents: getTotalDates(active.type, active.year) }
   }
 
   return { seasons, activeSeason }

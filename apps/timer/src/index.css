@@ -118,8 +118,8 @@ html, body {
 
 .header-center {
   flex: 1;
-  align-items: center;
-  justify-content: center;
+  flex-direction: row;
+  gap: 20px;
 }
 
 .header-label {
@@ -195,6 +195,11 @@ html, body {
   background: rgba(255, 200, 0, 0.15);
 }
 
+.side-panel-count.en-juego {
+  color: var(--accent-green);
+  background: rgba(34, 197, 94, 0.15);
+}
+
 .side-panel-count.eliminados {
   color: #f87171;
   background: rgba(248, 113, 113, 0.15);
@@ -225,7 +230,7 @@ html, body {
   overflow: hidden;
 }
 
-.recompras .side-panel-list.scroll-active .side-panel-scroll {
+.side-panel-list.scroll-active .side-panel-scroll {
   animation: scrollRebuys 12s linear infinite;
 }
 
@@ -249,8 +254,29 @@ html, body {
   flex-shrink: 0;
 }
 
-.player-name {
+.player-info {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.player-bounty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 22px;
+  font-weight: 600;
+  color: #fca5a5;
+  white-space: nowrap;
+}
+
+.player-bounty-hongo {
+  width: 22px;
+  height: 22px;
+}
+
+.player-name {
   font-size: 32px;
   font-weight: 600;
   color: var(--text-primary);
@@ -603,7 +629,7 @@ html, body {
 .elim-modal-name {
   font-size: 52px;
   font-weight: 800;
-  color: var(--accent-red);
+  color: #ef4444; /* red whatever the theme's accent is */
   text-transform: uppercase;
   letter-spacing: 0.05em;
   text-align: center;
@@ -760,4 +786,164 @@ html, body {
   height: 120px;
   width: auto;
   opacity: 0.9;
+}
+
+.champion-tournament {
+  font-size: 34px;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+}
+
+.champion-bounties {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 28px;
+  font-weight: 700;
+  color: #fca5a5;
+}
+
+.champion-bounties-hongo {
+  width: 36px;
+  height: 36px;
+}
+
+/* ==================== TOURNAMENT THEMES ==================== */
+/* Regular nights have no class and keep the base colors */
+
+.theme-summer {
+  --bg-secondary: #1f0d14;
+  --bg-tertiary: #35161f;
+  background: radial-gradient(circle at top, #3b0d16 0%, #12050a 60%);
+}
+
+.theme-summer .progress-bar {
+  background: linear-gradient(90deg, #b91c1c, #fbbf24);
+}
+
+.theme-subzero {
+  --bg-secondary: #082130;
+  --bg-tertiary: #0e3246;
+  --accent-red: #22d3ee;
+  background: radial-gradient(circle at top, #0c3a52 0%, #03101a 60%);
+}
+
+.theme-subzero .progress-bar {
+  background: linear-gradient(90deg, #0891b2, #a5f3fc);
+}
+
+.theme-fraca {
+  --bg-secondary: #1a1030;
+  --bg-tertiary: #2a1a4a;
+  --accent-red: #a855f7;
+  background: radial-gradient(circle at top, #2e1065 0%, #0c0618 60%);
+}
+
+.theme-fraca .progress-bar {
+  background: linear-gradient(90deg, #7e22ce, #d8b4fe);
+}
+
+.theme-final {
+  --bg-secondary: #1c1608;
+  --bg-tertiary: #30260e;
+  --accent-red: #fbbf24;
+  background: radial-gradient(circle at top, #423006 0%, #0d0a03 60%);
+}
+
+.theme-final .progress-bar {
+  background: linear-gradient(90deg, #b45309, #fde68a);
+}
+
+/* The accent of these themes is too light for white text */
+.theme-subzero .level-badge,
+.theme-final .level-badge {
+  color: #000;
+}
+
+/* ==================== SUMMER: MUSHROOMS AND BOUNTIES ==================== */
+
+.header-hongo {
+  width: 72px;
+  height: 72px;
+  animation: hongoSway 5s ease-in-out infinite;
+}
+
+.header-hongo.mirrored {
+  animation-delay: -2.5s;
+}
+
+.center-hongo {
+  position: absolute;
+  width: 460px;
+  height: 460px;
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.center-hongo.left {
+  left: -110px;
+  bottom: -90px;
+  transform: rotate(-14deg);
+}
+
+.center-hongo.right {
+  right: -110px;
+  top: -80px;
+  transform: rotate(16deg);
+}
+
+@keyframes hongoSway {
+  0%, 100% { transform: rotate(-7deg); }
+  50% { transform: rotate(7deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-hongo { animation: none; }
+}
+
+.elim-modal-img.duelo {
+  width: 720px;
+}
+
+.elim-modal-hunter {
+  font-size: 44px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.elim-modal-hunter strong {
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.bounty-hunter {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bounty-count {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.bounty-hongo {
+  width: 56px;
+  height: 56px;
+}
+
+/* ==================== PLAYOFFS: BOTTOM ROW ==================== */
+
+.bottom-row-seat {
+  grid-template-columns: auto 1fr;
+}
+
+.bottom-row-shares {
+  grid-template-columns: auto 1fr 1fr 1fr;
 }

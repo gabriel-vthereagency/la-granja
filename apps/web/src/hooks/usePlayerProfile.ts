@@ -1,5 +1,6 @@
 import useSWR from 'swr'
 import { supabase } from '../lib/supabase'
+import { parseDay } from '../utils/days'
 import type { Player } from '@lagranja/types'
 import { getFinalSevensPlayed } from '../data/finals'
 
@@ -128,7 +129,7 @@ export async function fetchPlayerProfile(playerId: string): Promise<PlayerProfil
 
       const eventData = r.event_nights as unknown as { date: string } | null
       if (eventData?.date && !memberSince) {
-        memberSince = new Date(eventData.date)
+        memberSince = parseDay(eventData.date)
       }
     }
   }

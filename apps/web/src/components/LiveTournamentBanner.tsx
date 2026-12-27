@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { useLiveTournament } from '../hooks/useLiveTournament'
 import { spring } from '../lib/motion'
-import { BLIND_STRUCTURE } from '@lagranja/types'
+import { getFormat, getLevelNumber, getLiveFormat, getLiveTitle, getTonight } from '@lagranja/core'
 
 function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
@@ -14,7 +14,9 @@ export function LiveTournamentBanner() {
 
   if (!data) return null
 
-  const level = BLIND_STRUCTURE[data.currentLevel]
+  const tonight = getTonight(new Date())
+  const { blinds } = getFormat(getLiveFormat(data, tonight))
+  const level = blinds[data.currentLevel]
   const isBreak = level?.type === 'break'
   const blindsText = level
     ? isBreak
@@ -44,10 +46,9 @@ export function LiveTournamentBanner() {
 
         {/* Event info */}
         <div className="flex items-center gap-1.5 text-sm">
-          <span className="text-text-primary font-semibold">Fecha #{data.eventNumber}</span>
-          {data.seasonName && (
-            <span className="text-text-tertiary">— {data.seasonName}</span>
-          )}
+          <span className="text-text-primary font-semibold">
+            {getLiveTitle(data, tonight) ?? 'La Granja'}
+          </span>
         </div>
 
         {/* Spacer */}
@@ -72,11 +73,15 @@ export function LiveTournamentBanner() {
             </span>
           </div>
 
-          {/* Level */}
-          <div className="px-3 py-1 rounded-lg bg-glass border border-glass-border">
-            <span className="text-xs text-text-tertiary mr-1">Nivel</span>
-            <span className="text-sm font-semibold text-text-primary">{data.currentLevel + 1}</span>
-          </div>
+          {/* Level: the break has no number */}
+          {!isBreak && (
+            <div className="px-3 py-1 rounded-lg bg-glass border border-glass-border">
+              <span className="text-xs text-text-tertiary mr-1">Nivel</span>
+              <span className="text-sm font-semibold text-text-primary">
+                {getLevelNumber(data.currentLevel, blinds)}
+              </span>
+            </div>
+          )}
 
           {/* Time */}
           <div className="px-3 py-1 rounded-lg bg-accent-muted border border-accent/30">

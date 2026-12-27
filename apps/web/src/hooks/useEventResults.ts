@@ -1,5 +1,6 @@
 import useSWR from 'swr'
 import { supabase } from '../lib/supabase'
+import { parseDay } from '../utils/days'
 import type { Player } from '@lagranja/types'
 
 export interface EventDetail {
@@ -17,6 +18,10 @@ export interface EventResult {
   points: number
   rebuys: number
   prize: number
+  /** Players knocked out that night. Null when the tournament has no bounties */
+  bounties: number | null
+  /** Who took this player's bounty */
+  bountyTakenBy: string | null
 }
 
 interface EventResultsData {
@@ -34,7 +39,7 @@ async function fetchEventResults(eventId: string): Promise<EventResultsData> {
       .single(),
     supabase
       .from('event_results')
-      .select('position, points, rebuys, prize, players(*)')
+      .select('position, points, rebuys, prize, bounty_count, bounty_credit_name, players(*)')
       .eq('event_id', eventId)
       .order('position'),
   ])
@@ -48,7 +53,7 @@ async function fetchEventResults(eventId: string): Promise<EventResultsData> {
   const event: EventDetail = {
     id: eventData.id,
     number: eventData.number,
-    date: new Date(eventData.date),
+    date: parseDay(eventData.date),
     status: eventData.status,
     seasonId: eventData.season_id,
     seasonName: seasonData?.name ?? 'Temporada',
@@ -61,6 +66,8 @@ async function fetchEventResults(eventId: string): Promise<EventResultsData> {
       points: Number(r.points),
       rebuys: r.rebuys ?? 0,
       prize: r.prize ?? 0,
+      bounties: r.bounty_count === null ? null : Number(r.bounty_count),
+      bountyTakenBy: r.bounty_credit_name,
       player: {
         id: p.id as string,
         name: p.name as string,

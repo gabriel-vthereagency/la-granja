@@ -1,11 +1,14 @@
-import type { TournamentStats } from '@lagranja/core'
+import type { FormatRules, TournamentStats } from '@lagranja/core'
 import logoImg from '/logo.png'
 
 interface StatsRowProps {
   stats: TournamentStats
+  rules: FormatRules
 }
 
-export function StatsRow({ stats }: StatsRowProps) {
+export function StatsRow({ stats, rules }: StatsRowProps) {
+  const levelMinutes = (rules.blinds[0]?.durationSec ?? 0) / 60
+
   return (
     <div className="bottom-row">
       <div className="stat-card">
@@ -16,8 +19,10 @@ export function StatsRow({ stats }: StatsRowProps) {
       </div>
 
       <div className="stat-card">
-        <div className="stat-label">Recompras</div>
-        <div className="stat-value">{stats.totalRebuys}</div>
+        <div className="stat-label">{rules.allowsRebuy ? 'Recompras' : 'Niveles de'}</div>
+        <div className="stat-value">
+          {rules.allowsRebuy ? stats.totalRebuys : `${levelMinutes} min`}
+        </div>
       </div>
 
       <div className="logo-container">

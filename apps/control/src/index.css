@@ -1,18 +1,205 @@
 @import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
 
+/*
+ * El control es una mesa de poker: jugadores sobre el paño y reloj sobre la
+ * baranda. El color del paño dice qué torneo se juega (ver lib/theme.ts); el
+ * resto sale de ahí, para que se lea igual en todos.
+ */
 :root {
-  font-family: system-ui, -apple-system, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
-  color: #f5f5f5;
-  background-color: #1a1a1a;
+  --pano: #14573b;
+  --baranda: color-mix(in oklab, var(--pano) 36%, #000);
+  --hueso: #f7f1e1;
+  --tinta: #14100c;
+  --apagado: color-mix(in oklab, var(--hueso) 80%, var(--pano));
+  --linea: color-mix(in oklab, var(--hueso) 20%, transparent);
+  color-scheme: dark;
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
+@theme inline {
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --color-pano: var(--pano);
+  --color-baranda: var(--baranda);
+  --color-hueso: var(--hueso);
+  --color-tinta: var(--tinta);
+  --color-apagado: var(--apagado);
+  --color-linea: var(--linea);
 }
 
-#root {
-  min-height: 100vh;
+@layer base {
+  html {
+    background-color: var(--pano);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  body {
+    min-height: 100dvh;
+    color: var(--hueso);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.35;
+    /* Trama del paño */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  button,
+  select,
+  summary,
+  a,
+  label {
+    touch-action: manipulation;
+  }
+
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--hueso);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  /* Marfil para seguir jugando, negro para salir: se distinguen aun con poca luz */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.875rem;
+    padding: 0.375rem 0.875rem;
+    border-radius: 0.625rem;
+    font-weight: 750;
+    font-stretch: 92%;
+    line-height: 1.15;
+    text-align: center;
+    transition: transform 90ms ease-out, opacity 90ms ease-out;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+  }
+
+  .btn-hueso {
+    background: var(--hueso);
+    color: var(--tinta);
+  }
+
+  .btn-tinta {
+    background: var(--tinta);
+    color: var(--hueso);
+  }
+
+  .btn-linea {
+    border: 1.5px solid color-mix(in oklab, var(--hueso) 50%, transparent);
+    color: var(--hueso);
+  }
+
+  .btn-rojo {
+    background: #c22f1c;
+    color: #fff;
+  }
+
+  .btn-grande {
+    min-height: 3.5rem;
+    font-size: 1.125rem;
+  }
+
+  .campo {
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.5rem 0.875rem;
+    border-radius: 0.625rem;
+    background: var(--hueso);
+    color: var(--tinta);
+    /* Con menos de 16px, el iPhone hace zoom al tocar el campo */
+    font-size: 1.0625rem;
+    color-scheme: light;
+  }
+
+  .campo::placeholder {
+    color: color-mix(in oklab, var(--tinta) 62%, var(--hueso));
+  }
+
+  /* Una ficha por cada entrada: con recompra son dos */
+  .pila {
+    position: relative;
+    flex: none;
+    width: 2.375rem;
+    height: 2.25rem;
+  }
+
+  .ficha {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: grid;
+    place-items: center;
+    width: 2.125rem;
+    height: 2.125rem;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, var(--hueso) 0 54%, var(--tinta) 55% 58%, transparent 59%),
+      repeating-conic-gradient(from -15deg, var(--hueso) 0 30deg, var(--tinta) 30deg 60deg);
+    box-shadow: 0 0 0 1px var(--tinta), 0 2px 3px rgb(0 0 0 / 0.35);
+    color: var(--tinta);
+    font-size: 0.9375rem;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .ficha-abajo {
+    transform: translate(0.3125rem, 0.25rem);
+  }
+
+  .hoja {
+    position: fixed;
+    inset: auto 0 0;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 34rem;
+    max-height: 90dvh;
+    margin: 0 auto;
+    padding: 0;
+    border-radius: 1.25rem 1.25rem 0 0;
+    background: var(--baranda);
+    color: var(--hueso);
+    overscroll-behavior: contain;
+    transition: translate 200ms cubic-bezier(0.16, 1, 0.3, 1);
+
+    @starting-style {
+      translate: 0 3rem;
+    }
+  }
+
+  .hoja::backdrop {
+    background: rgb(0 0 0 / 0.6);
+  }
+
+  @media (min-width: 48rem) {
+    .hoja {
+      inset: 0;
+      height: fit-content;
+      margin: auto;
+      border-radius: 1.25rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn,
+    .hoja {
+      transition: none;
+    }
+  }
 }
