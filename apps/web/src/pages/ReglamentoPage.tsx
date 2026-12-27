@@ -2,11 +2,10 @@ import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { GlassCard, PageHeader, PageContainer } from '../components/ui'
 import { fadeIn, staggerContainer, staggerItem } from '../lib/motion'
-import { useSeasons } from '../hooks/useSeasons'
-import { ANNUAL_TITLE, getAnnualYears } from '../data/annual'
+import { ANNUAL_FIRST_YEAR, ANNUAL_TITLE } from '../data/annual'
 
 /* ─── Tab definitions ─────────────────────────────────────────────── */
-const ALL_TABS = [
+const tabs = [
   { id: 'calendario', label: 'Calendario', icon: '📅' },
   { id: 'sede', label: 'Sede', icon: '🏠' },
   { id: 'regular', label: 'Torneo Regular', icon: '♠️' },
@@ -41,11 +40,6 @@ export function ReglamentoPage() {
   const [suggestion, setSuggestion] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [sending, setSending] = useState(false)
-  const { seasons } = useSeasons()
-
-  // The annual table rules show up once its first Apertura starts
-  const annualStarted = getAnnualYears(seasons).length > 0
-  const tabs = ALL_TABS.filter((tab) => tab.id !== 'annual' || annualStarted)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -126,7 +120,7 @@ export function ReglamentoPage() {
             {activeTab === 'calendario' && <CalendarioTab />}
             {activeTab === 'sede' && <SedeTab />}
             {activeTab === 'regular' && <RegularTab />}
-            {activeTab === 'final' && <FinalSevenTab annualStarted={annualStarted} />}
+            {activeTab === 'final' && <FinalSevenTab />}
             {activeTab === 'fraca' && <FracaTab />}
             {activeTab === 'annual' && <AnnualTab />}
             {activeTab === 'summer' && <SummerTab />}
@@ -562,7 +556,7 @@ function RegularTab() {
   )
 }
 
-function FinalSevenTab({ annualStarted }: { annualStarted: boolean }) {
+function FinalSevenTab() {
   return (
     <motion.div className="space-y-4" variants={staggerContainer} initial="initial" animate="animate">
       <SectionCard>
@@ -608,11 +602,9 @@ function FinalSevenTab({ annualStarted }: { annualStarted: boolean }) {
             ['🥉 3° lugar', '15%'],
           ]}
         />
-        {annualStarted && (
-          <p className="text-xs text-text-tertiary mt-3">
-            Los porcentajes se calculan sobre el Pozo acumulado, una vez descontada la parte del premio al {ANNUAL_TITLE}.
-          </p>
-        )}
+        <p className="text-xs text-text-tertiary mt-3">
+          Desde {ANNUAL_FIRST_YEAR}, los porcentajes se calculan sobre el Pozo acumulado, una vez descontada la parte del premio al {ANNUAL_TITLE}.
+        </p>
       </SectionCard>
 
       <SectionCard>
@@ -715,7 +707,7 @@ function AnnualTab() {
       <SectionCard>
         <SectionTitle>Tabla Anual</SectionTitle>
         <Rule title="Cómo se suma">
-          <p>La Tabla Anual junta los puntos de las <strong className="text-text-primary">40 fechas</strong> del año: las 20 del Apertura y las 20 del Clausura. Cada fecha vale lo mismo que en el Torneo Regular, incluido el -0.5 del último puesto.</p>
+          <p>Desde el Apertura {ANNUAL_FIRST_YEAR}, la Tabla Anual junta los puntos de las <strong className="text-text-primary">40 fechas</strong> del año: las 20 del Apertura y las 20 del Clausura. Cada fecha vale lo mismo que en el Torneo Regular, incluido el -0.5 del último puesto.</p>
           <p className="mt-2">No suman la Summer Cup, el SubZero, el Fraca ni el Final Seven.</p>
         </Rule>
         <Rule title={ANNUAL_TITLE}>
