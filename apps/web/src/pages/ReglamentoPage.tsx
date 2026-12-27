@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { GlassCard, PageHeader, PageContainer } from '../components/ui'
 import { fadeIn, staggerContainer, staggerItem } from '../lib/motion'
 import { ANNUAL_FIRST_YEAR, ANNUAL_TITLE } from '../data/annual'
+import { CANUELAZO, FIXTURE, FIXTURE_YEAR, type FixtureTournament } from '../data/fixture'
 
 /* ─── Tab definitions ─────────────────────────────────────────────── */
 const tabs = [
@@ -73,7 +74,7 @@ export function ReglamentoPage() {
         {/* Year badge */}
         <motion.div variants={fadeIn} initial="initial" animate="animate" className="flex justify-center">
           <span className="px-4 py-1.5 rounded-full border border-accent/30 bg-accent-muted text-accent-light text-sm font-semibold tracking-wider">
-            TEMPORADA 2026
+            TEMPORADA {FIXTURE_YEAR}
           </span>
         </motion.div>
 
@@ -309,9 +310,10 @@ function CalendarioTab() {
         <SectionTitle>Estructura Anual</SectionTitle>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {[
-            { name: 'Apertura', period: 'Marzo — Julio', detail: '20 fechas', color: 'border-accent/40 bg-accent/5' },
-            { name: 'Clausura', period: 'Agosto — Diciembre', detail: '20 fechas', color: 'border-accent/40 bg-accent/5' },
-            { name: 'Summer Cup', period: 'Enero — Febrero', detail: '9-10 fechas', color: 'border-gold/40 bg-gold/5' },
+            ...FIXTURE.map((t) => ({
+              ...t,
+              color: t.name === 'Summer Cup' ? 'border-gold/40 bg-gold/5' : 'border-accent/40 bg-accent/5',
+            })),
             { name: 'Playoffs', period: 'Post temporada', detail: 'SubZero + Fraca + Final', color: 'border-blue-400/40 bg-blue-400/5' },
           ].map((t) => (
             <div key={t.name} className={`rounded-xl border-l-4 px-4 py-3 ${t.color}`}>
@@ -344,7 +346,47 @@ function CalendarioTab() {
         </p>
       </SectionCard>
 
+      {FIXTURE.map((tournament) => (
+        <FixtureCard key={tournament.name} tournament={tournament} />
+      ))}
+
+      <SectionCard>
+        <SectionTitle>{CANUELAZO.name}</SectionTitle>
+        <FixtureRow label={CANUELAZO.tournament} when={CANUELAZO.when} />
+        <p className="text-sm text-text-secondary">{CANUELAZO.detail}</p>
+      </SectionCard>
     </motion.div>
+  )
+}
+
+function FixtureCard({ tournament }: { tournament: FixtureTournament }) {
+  return (
+    <SectionCard>
+      <SectionTitle>{tournament.name} {FIXTURE_YEAR}</SectionTitle>
+      <p className="text-sm text-text-secondary">Todos los martes</p>
+      <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+        {tournament.dates.map((date, i) => (
+          <div key={date} className="rounded-lg bg-surface-2/50 px-1 py-1.5 text-center">
+            <div className="text-[11px] text-text-tertiary">Fecha {i + 1}</div>
+            <div className="text-sm font-semibold text-text-primary">{date}</div>
+          </div>
+        ))}
+      </div>
+      <div className="space-y-2">
+        {tournament.finals.map((final) => (
+          <FixtureRow key={final.label} label={final.label} when={final.when} />
+        ))}
+      </div>
+    </SectionCard>
+  )
+}
+
+function FixtureRow({ label, when }: { label: string; when: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-gold/30 bg-gold/5 px-4 py-2.5 text-sm">
+      <span className="font-semibold text-text-primary">{label}</span>
+      <span className="shrink-0 font-medium text-gold">{when}</span>
+    </div>
   )
 }
 
@@ -442,7 +484,7 @@ function RegularTab() {
           </ul>
         </Rule>
         <Rule title="Break">
-          <p>Al finalizar el Nivel 11 (ciegas 25/50) se realiza un <strong className="text-text-primary">break de 30 minutos</strong>.</p>
+          <p>Al finalizar el Nivel 11 (ciegas 25/50) se realiza un <strong className="text-text-primary">break de 40 minutos</strong>.</p>
           <ul className="list-disc list-inside mt-2 space-y-1.5">
             <li>Todo jugador que no haya regresado será foldeado automáticamente</li>
             <li>Si un granjero llega durante el break: ingresa con 1.000 fichas, abonando caja y recompra</li>
@@ -740,7 +782,7 @@ function SummerTab() {
         <SectionTitle>Summer Cup</SectionTitle>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {[
-            { label: 'Fechas', value: '9-10', sub: 'Enero y Febrero' },
+            { label: 'Fechas', value: '9', sub: 'Diciembre a Febrero' },
             { label: 'Stack Final', value: '40.000', sub: 'fichas totales' },
             { label: 'Mín. fechas', value: '2', sub: 'para mesa final' },
           ].map((s) => (

@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import type { SeasonType } from '@lagranja/core'
 import { supabase } from '../lib/supabase'
+import { getSeasonYear } from '../lib/seasonYear'
 
 interface Season {
   id: string
@@ -122,7 +123,7 @@ export function useSeasons() {
       seasonType: SeasonType,
       eventNumber: number
     ): Promise<{ season: Season; event: EventNight }> => {
-      const year = new Date().getFullYear()
+      const year = getSeasonYear(seasonType, new Date())
       const season = await findOrCreateSeason(seasonType, year)
       const event = await findOrCreateEventNight(season.id, eventNumber)
       return { season, event }
