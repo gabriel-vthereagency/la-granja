@@ -126,7 +126,7 @@ export function ReglamentoPage() {
             {activeTab === 'calendario' && <CalendarioTab />}
             {activeTab === 'sede' && <SedeTab />}
             {activeTab === 'regular' && <RegularTab />}
-            {activeTab === 'final' && <FinalSevenTab />}
+            {activeTab === 'final' && <FinalSevenTab annualStarted={annualStarted} />}
             {activeTab === 'fraca' && <FracaTab />}
             {activeTab === 'annual' && <AnnualTab />}
             {activeTab === 'summer' && <SummerTab />}
@@ -562,7 +562,7 @@ function RegularTab() {
   )
 }
 
-function FinalSevenTab() {
+function FinalSevenTab({ annualStarted }: { annualStarted: boolean }) {
   return (
     <motion.div className="space-y-4" variants={staggerContainer} initial="initial" animate="animate">
       <SectionCard>
@@ -608,6 +608,11 @@ function FinalSevenTab() {
             ['🥉 3° lugar', '15%'],
           ]}
         />
+        {annualStarted && (
+          <p className="text-xs text-text-tertiary mt-3">
+            Los porcentajes se calculan sobre el Pozo acumulado, una vez descontada la parte del premio al {ANNUAL_TITLE}.
+          </p>
+        )}
       </SectionCard>
 
       <SectionCard>
@@ -709,23 +714,27 @@ function AnnualTab() {
     <motion.div className="space-y-4" variants={staggerContainer} initial="initial" animate="animate">
       <SectionCard>
         <SectionTitle>Tabla Anual</SectionTitle>
-        <Rule title="Qué puntos suma">
-          <p>Suma los puntos de las fechas regulares del <strong className="text-text-primary">Apertura</strong> y del <strong className="text-text-primary">Clausura</strong> del mismo año.</p>
-          <p className="mt-2">No suman la Summer Cup ni los playoffs (SubZero, Fraca y Final Seven).</p>
+        <Rule title="Cómo se suma">
+          <p>La Tabla Anual junta los puntos de las <strong className="text-text-primary">40 fechas</strong> del año: las 20 del Apertura y las 20 del Clausura. Cada fecha vale lo mismo que en el Torneo Regular, incluido el -0.5 del último puesto.</p>
+          <p className="mt-2">No suman la Summer Cup, el SubZero, el Fraca ni el Final Seven.</p>
         </Rule>
         <Rule title={ANNUAL_TITLE}>
-          <p>El que termina primero al cierre del Clausura es el <strong className="text-text-primary">{ANNUAL_TITLE}</strong> y entra al Hall of Fame.</p>
+          <p>El que termina primero al cierre de la fecha 20 del Clausura es el <strong className="text-text-primary">{ANNUAL_TITLE}</strong> y entra al Hall of Fame.</p>
         </Rule>
       </SectionCard>
 
       <SectionCard>
         <SectionTitle>Premio</SectionTitle>
-        <p className="text-text-secondary text-sm">El {ANNUAL_TITLE} gana la <strong className="text-text-primary">inscripción a un torneo de live poker</strong>. Es un premio aparte de los del Final Seven.</p>
+        <div className="text-text-secondary text-sm space-y-2">
+          <p>El {ANNUAL_TITLE} gana la <strong className="text-text-primary">inscripción a un torneo de live poker</strong>.</p>
+          <p>Se paga con el Pozo acumulado, <strong className="text-text-primary">mitad del Apertura y mitad del Clausura</strong>, y se descuenta antes de repartir los premios de cada Final Seven.</p>
+          <p>Los GdT definen el torneo y el valor de la inscripción antes de que empiece el Apertura.</p>
+        </div>
       </SectionCard>
 
       <SectionCard>
         <SectionTitle>Desempate</SectionTitle>
-        <p className="text-text-secondary text-sm mb-3">Es el mismo criterio que en el Torneo Regular, contando las fechas de los dos torneos:</p>
+        <p className="text-text-secondary text-sm mb-3">Si hay empate en puntos, se define con el mismo criterio del Torneo Regular, contando las fechas de los dos torneos:</p>
         <TiebreakList />
       </SectionCard>
     </motion.div>
