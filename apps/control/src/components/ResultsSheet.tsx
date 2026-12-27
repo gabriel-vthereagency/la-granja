@@ -26,7 +26,7 @@ interface ResultsSheetProps {
   eventId: string | null
   isSaved: boolean
   onSave: () => Promise<boolean>
-  onSetTournamentInfo: (info: TournamentInfo) => Promise<void>
+  onSetTournamentInfo: (info: TournamentInfo) => Promise<boolean>
   onClose: () => void
 }
 

@@ -7,11 +7,12 @@ import {
   calculatePrizePool,
   countBounties,
   getFormat,
+  getGamePhase,
   getLiveTitle,
   getNightResults,
   getWinner,
 } from '@lagranja/core'
-import type { GamePhase, LivePlayer, TournamentFormat } from '@lagranja/types'
+import type { LivePlayer, TournamentFormat } from '@lagranja/types'
 import { Header } from './components/Header'
 import { SidePanel } from './components/SidePanel'
 import { CenterPanel } from './components/CenterPanel'
@@ -76,7 +77,7 @@ function useStageScale() {
 
 export default function App() {
   const tonight = useTonight()
-  const { state, format, loading, error } = useLiveTournament(tonight)
+  const { state, clock, reading, format, loading, isOffline } = useLiveTournament(tonight)
   const [rotation, setRotation] = useState(0)
   const { stageStyle, stageRef } = useStageScale()
   const { playElimination, playRebuy, playLevelUp } = useSoundEffects()
@@ -108,6 +109,9 @@ export default function App() {
   const eliminatedPlayers = state.players.filter((p) => p.status === 'eliminated')
   const eliminatedCount = eliminatedPlayers.length
   const rebuyCount = state.totalRebuys
+  const winner = getWinner(state.players)
+  // Con un ganador el reloj ya no cuenta para nadie
+  const isOver = winner !== null
 
   useEffect(() => {
     // Hasta que carga no hay con qué comparar: si no, al recargar la página
@@ -120,7 +124,7 @@ export default function App() {
     if (prevEliminatedRef.current === -1) {
       prevEliminatedRef.current = eliminatedCount
       prevRebuysRef.current = rebuyCount
-      prevLevelRef.current = state.currentLevel
+      prevLevelRef.current = reading.currentLevel
       prevEliminatedNamesRef.current = currentNames
       return
     }
@@ -143,11 +147,11 @@ export default function App() {
     }
     prevRebuysRef.current = rebuyCount
 
-    if (state.currentLevel !== prevLevelRef.current) {
+    if (reading.currentLevel !== prevLevelRef.current && !isOver) {
       playLevelUp()
     }
-    prevLevelRef.current = state.currentLevel
-  }, [loading, eliminatedCount, rebuyCount, state.currentLevel, eliminatedPlayers, playElimination, playRebuy, playLevelUp, triggerFlash, showElimModal])
+    prevLevelRef.current = reading.currentLevel
+  }, [loading, eliminatedCount, rebuyCount, reading.currentLevel, isOver, eliminatedPlayers, playElimination, playRebuy, playLevelUp, triggerFlash, showElimModal])
 
   // Rotate the bottom row: stats, prizes and, in the Summer, bounties
   useEffect(() => {
@@ -161,15 +165,9 @@ export default function App() {
   if (loading) {
     return (
       <div className="timer-app">
-        <div className="loading-message">Cargando...</div>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="timer-app">
-        <div className="error-message">Error: {error}</div>
+        <div className="loading-message">
+          {isOffline ? 'Sin conexión. Sigo probando...' : 'Cargando...'}
+        </div>
       </div>
     )
   }
@@ -182,22 +180,10 @@ export default function App() {
     state.buyInAmount
   )
 
-  const activePlayers = state.players.filter((player) => player.status === 'active').length
-  const winner = getWinner(state.players)
-
   // Solo en heads-up (2 jugadores) mostramos las fotos en círculo
   const activePlayersList = state.players.filter((p) => p.status === 'active')
   const spotlightNames: string[] =
-    activePlayers === 2 ? activePlayersList.map((p) => p.name) : []
-
-  const getDisplayPhase = (activeCount: number): GamePhase => {
-    if (winner) return 'champion'
-    if (activeCount === 2) return 'heads_up'
-    if (activeCount > 2 && activeCount <= 9) return 'final_table'
-    return 'normal'
-  }
-
-  const displayPhase = getDisplayPhase(activePlayers)
+    activePlayersList.length === 2 ? activePlayersList.map((p) => p.name) : []
 
   // Con el torneo sin cargar todavía, se anuncia lo que marca el fixture
   const title = getLiveTitle(state, tonight) ?? 'La Granja Poker'
@@ -232,8 +218,8 @@ export default function App() {
         <Header
           title={title}
           isSummer={isSummer}
-          isPaused={state.isPaused}
-          gamePhase={state.gamePhase}
+          clock={clock}
+          isOver={isOver}
         />
 
         {/* Main 3-column layout */}
@@ -249,11 +235,11 @@ export default function App() {
           <CenterPanel
             blinds={rules.blinds}
             isSummer={isSummer}
-            currentLevel={state.currentLevel}
-            timeRemaining={state.timeRemaining}
-            isPaused={state.isPaused}
+            currentLevel={reading.currentLevel}
+            timeRemaining={reading.timeRemaining}
+            isPaused={reading.isPaused}
             spotlightPlayerNames={spotlightNames}
-            gamePhase={displayPhase}
+            gamePhase={getGamePhase(state.players)}
           />
 
           {/* Right: Recompras, o quiénes quedan si no hay recompra */}
@@ -274,6 +260,12 @@ export default function App() {
             </div>
           ))}
         </div>
+
+        {isOffline && (
+          <div className="offline-notice" role="alert">
+            Sin conexión. El reloj sigue, pero no llegan los cambios del control.
+          </div>
+        )}
 
         {/* Elimination popup */}
         {elimModal && (

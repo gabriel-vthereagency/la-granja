@@ -1,16 +1,10 @@
-import { useEffect, useState } from 'react'
-import { formatBlinds, getLevelNumber } from '@lagranja/core'
+import { formatBlinds, getLevelNumber, type LiveClock } from '@lagranja/core'
 import type { BlindLevel } from '@lagranja/types'
-import { getClockSeconds, type ClockAnchor } from '../hooks/useTournamentControl'
-
-/** The timer reports every 10 seconds: past this, it is closed or offline */
-const TIMER_SILENT_MS = 25 * 1000
+import { useClock } from '../hooks/useClock'
 
 interface ClockRailProps {
   blinds: BlindLevel[]
-  currentLevel: number
-  isPaused: boolean
-  clock: ClockAnchor
+  clock: LiveClock
   onPlay: () => void
   onPause: () => void
   onOpenLevels: () => void
@@ -19,22 +13,19 @@ interface ClockRailProps {
 /** Level, time left and pause, always in view. */
 export function ClockRail({
   blinds,
-  currentLevel,
-  isPaused,
   clock,
   onPlay,
   onPause,
   onOpenLevels,
 }: ClockRailProps) {
-  useTick(!isPaused)
+  const { currentLevel, timeRemaining, isPaused } = useClock(clock, blinds)
   const level = blinds[currentLevel]
   const next = blinds[currentLevel + 1]
   const isBreak = level?.type === 'break'
-  const seconds = getClockSeconds(clock, isPaused)
-  const hasStarted = !(isPaused && currentLevel === 0 && seconds >= (level?.durationSec ?? 0))
-  const timerIsSilent = !isPaused && Date.now() - clock.at > TIMER_SILENT_MS
+  const hasStarted = !(isPaused && currentLevel === 0 && timeRemaining >= (level?.durationSec ?? 0))
 
   const getDetail = () => {
+    if (!next && timeRemaining === 0) return 'No hay más niveles'
     if (isPaused) return hasStarted ? 'En pausa' : 'Sin arrancar'
     if (!next) return 'Último nivel'
     return next.type === 'break' ? 'Sigue el break' : `Sigue ${formatBlinds(next)}`
@@ -61,7 +52,7 @@ export function ClockRail({
             role="timer"
             className={`text-[2.625rem] max-[22.5rem]:text-4xl leading-none font-extrabold font-stretch-90% tabular-nums ${isPaused ? 'text-apagado' : ''}`}
           >
-            {formatClock(seconds)}
+            {formatClock(timeRemaining)}
           </div>
           <div className="mt-0.5 text-sm font-semibold text-apagado">{getDetail()}</div>
         </div>
@@ -82,23 +73,8 @@ export function ClockRail({
           </button>
         )}
       </div>
-      {timerIsSilent && (
-        <p role="alert" className="bg-hueso px-4 py-2 font-semibold text-tinta">
-          El timer no responde. Fijate que su página esté abierta: sin ella el reloj no corre.
-        </p>
-      )}
     </section>
   )
-}
-
-/** Renders again every second while the clock runs. */
-function useTick(isRunning: boolean) {
-  const [, setTick] = useState(0)
-  useEffect(() => {
-    if (!isRunning) return
-    const interval = setInterval(() => setTick((t) => t + 1), 1000)
-    return () => clearInterval(interval)
-  }, [isRunning])
 }
 
 function formatClock(seconds: number): string {

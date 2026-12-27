@@ -5,10 +5,11 @@ import {
   getFormat,
   getLevelNumber,
   getLiveTitle,
+  getWinner,
   type TournamentNight,
 } from '@lagranja/core'
 import type { LivePlayer } from '@lagranja/types'
-import { getClockSeconds, useTournamentControl } from './hooks/useTournamentControl'
+import { useTournamentControl } from './hooks/useTournamentControl'
 import { useOnline } from './hooks/useOnline'
 import { useTonight } from './hooks/useTonight'
 import { ClockRail } from './components/ClockRail'
@@ -41,13 +42,13 @@ interface Undo {
 
 export default function App() {
   const tonight = useTonight()
-  const isOnline = useOnline()
   // Lo que se eligió a mano en lugar de lo que dice el fixture
   const [manualNight, setManualNight] = useState<TournamentNight | null>(null)
   const night = manualNight ?? tonight
 
   const control = useTournamentControl(night)
-  const { state, format, loading, error, clearError, clock } = control
+  const { state, format, loading, error, clearError } = control
+  const isOnline = useOnline() && !control.isOffline
   const { players } = state
 
   const rules = getFormat(format)
@@ -56,7 +57,7 @@ export default function App() {
   const title = getLiveTitle(state, isLoaded ? null : night)
   // De qué torneo salen los clasificados y los stacks de una instancia final
   const playoffNight = recordsResults ? null : isLoaded ? getLoadedNight(state) : night
-  const champion = state.gamePhase === 'champion' ? state.championName : null
+  const champion = getWinner(players)?.name ?? null
 
   const [sheet, setSheet] = useState<OpenSheet | null>(null)
   const closeSheet = useCallback(() => setSheet(null), [])
@@ -112,13 +113,7 @@ export default function App() {
       void control.setTournamentInfo(tournamentInfo).then(() => setManualNight(null))
     }
     for (const player of added) {
-      void control.addPlayer({
-        playerId: player.id,
-        name: player.name,
-        status: 'active',
-        position: null,
-        hasRebuy: false,
-      })
+      void control.addPlayer({ playerId: player.id, name: player.name })
     }
     closeSheet()
   }
@@ -126,8 +121,8 @@ export default function App() {
   const handleOut = async (player: LivePlayer, eliminatedBy: string | null) => {
     closeSheet()
     const id = player.id!
-    const place = active.length
-    if (!(await withBusy(id, () => control.eliminatePlayer(id, eliminatedBy)))) return
+    const place = await withBusy(id, () => control.eliminatePlayer(id, eliminatedBy))
+    if (place === null) return
     offerUndo({
       label: `${player.name} salió ${place}°`,
       run: () => control.revertElimination(id),
@@ -147,7 +142,7 @@ export default function App() {
     offerUndo({
       label: `Sacaste a ${player.name}`,
       run: async () => {
-        const newId = await control.addPlayer({ ...player, hasRebuy: false })
+        const newId = await control.addPlayer(player)
         if (newId && player.hasRebuy) await control.addRebuy(newId)
       },
     })
@@ -163,18 +158,14 @@ export default function App() {
   }
 
   const handleGoToLevel = async (index: number) => {
-    const previous = {
-      currentLevel: state.currentLevel,
-      timeRemaining: getClockSeconds(clock, state.isPaused),
-      isPaused: state.isPaused,
-    }
+    const previous = control.getClock()
     closeSheet()
-    if (index === state.currentLevel) return
+    if (index === previous.currentLevel) return
     if (!(await control.goToLevel(index))) return
     const isBreak = blinds[index]?.type === 'break'
     offerUndo({
       label: isBreak ? 'Arrancó el break' : `Arrancó el nivel ${getLevelNumber(index, blinds)}`,
-      run: () => control.restoreLevel(previous),
+      run: () => control.undoLevel(index, previous),
     })
   }
 
@@ -259,9 +250,7 @@ export default function App() {
               ) : (
                 <ClockRail
                   blinds={blinds}
-                  currentLevel={state.currentLevel}
-                  isPaused={state.isPaused}
-                  clock={clock}
+                  clock={control.clock}
                   onPlay={() => void control.play()}
                   onPause={() => void control.pause()}
                   onOpenLevels={() => setSheet({ type: 'levels' })}
@@ -378,7 +367,7 @@ export default function App() {
       {sheet?.type === 'levels' && (
         <LevelSheet
           blinds={blinds}
-          currentLevel={state.currentLevel}
+          currentLevel={control.getClock().currentLevel}
           onPick={(index) => void handleGoToLevel(index)}
           onClose={closeSheet}
         />

@@ -52,16 +52,11 @@ export type TournamentFormat =
   | 'fraca'
   | 'final'
 
-// Estado en vivo del torneo (para sync realtime)
+// Qué se está jugando y con quiénes. El reloj va aparte (LiveClock, en core), y
+// la fase y el campeón salen de los jugadores
 export interface LiveTournamentState {
   id: string
   eventId: string | null // null si es práctica/standalone
-  currentLevel: number
-  timeRemaining: number // segundos
-  isPaused: boolean
-  gamePhase: GamePhase // fase actual del torneo
-  championId: string | null // ID del campeón cuando termina
-  championName: string | null // Nombre del campeón
   players: LivePlayer[] // todos los jugadores registrados
   totalRebuys: number
   buyInAmount: number // valor de la caja en pesos
@@ -71,7 +66,6 @@ export interface LiveTournamentState {
   eventNumber: number | null // ej: 7
   totalEvents: number | null // ej: 9
   format: TournamentFormat | null // null = nada cargado, se deduce por fecha
-  updatedAt: Date
 }
 
 export interface LivePlayer {

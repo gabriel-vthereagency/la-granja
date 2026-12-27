@@ -1,8 +1,15 @@
-import type { LivePlayer, LiveTournamentState, TournamentFormat } from '@lagranja/types'
+import type {
+  GamePhase,
+  LivePlayer,
+  LiveTournamentState,
+  TournamentFormat,
+} from '@lagranja/types'
 import { getSeasonName, type TournamentNight } from '../season/fixture'
+import { getWinner } from './bounties'
+import { pickOffset, type LiveClock } from './clock'
 import { getFormat } from './formats'
 
-/** Row of live_tournament_players, as the control and the timer read it. */
+/** Row of live_tournament_players, as live_tournament() returns it. */
 interface LivePlayerRow {
   id: string
   player_id: string | null
@@ -10,35 +17,120 @@ interface LivePlayerRow {
   status: string
   position: number | null
   has_rebuy: boolean
-  eliminated_by?: string | null
+  eliminated_by: string | null
 }
 
-export function toLivePlayers(rows: LivePlayerRow[] | null): LivePlayer[] {
-  return (rows ?? []).map((p) => {
-    const eliminated = p.status === 'eliminated'
-    return {
-      id: p.id,
-      playerId: p.player_id ?? p.id,
-      name: p.name,
-      status: eliminated ? 'eliminated' : 'active',
-      position: p.position,
-      hasRebuy: p.has_rebuy,
-      eliminatedBy: eliminated ? (p.eliminated_by ?? null) : null,
-    }
-  })
+/** What the live_tournament() function of the database returns. */
+export interface LiveSnapshot {
+  /** The database's time when it answered */
+  now: string
+  state: {
+    id: string
+    event_id: string | null
+    current_level: number
+    time_remaining: number
+    is_paused: boolean
+    clock_at: string
+    started_at: string | null
+    buy_in_amount: number | null
+    tournament_name: string | null
+    season_name: string | null
+    event_number: number | null
+    total_events: number | null
+    format: TournamentFormat | null
+  }
+  players: LivePlayerRow[]
 }
 
-/** Whether an update of live_tournament_state is the control's reset. */
-export function isResetRow(row: Record<string, unknown>): boolean {
-  return (
-    row.current_level === 0 &&
-    row.is_paused === true &&
-    row.champion_id === null &&
-    row.event_id === null &&
-    row.game_phase === 'normal' &&
-    !row.tournament_name &&
-    !row.format
-  )
+export interface LiveTournament {
+  state: LiveTournamentState
+  clock: LiveClock
+}
+
+const DEFAULT_BUY_IN = 12000
+
+/** Until the first read arrives. */
+export const EMPTY_LIVE: LiveTournament = {
+  state: {
+    id: '',
+    eventId: null,
+    players: [],
+    totalRebuys: 0,
+    buyInAmount: DEFAULT_BUY_IN,
+    tournamentName: null,
+    seasonName: null,
+    eventNumber: null,
+    totalEvents: null,
+    format: null,
+  },
+  clock: {
+    level: 0,
+    seconds: 0,
+    isPaused: true,
+    at: 0,
+    stamp: '',
+    startedAt: null,
+    offset: 0,
+    margin: Infinity,
+  },
+}
+
+/** askedAt, in this device's time, is to measure how far off its clock is. */
+export function toLiveTournament(
+  { now, state, players: rows }: LiveSnapshot,
+  askedAt: number,
+  previous: LiveClock
+): LiveTournament {
+  const players = rows.map(toLivePlayer)
+  const answeredAt = Date.now()
+  return {
+    state: {
+      id: state.id,
+      eventId: state.event_id,
+      players,
+      totalRebuys: players.filter((p) => p.hasRebuy).length,
+      buyInAmount: state.buy_in_amount ?? DEFAULT_BUY_IN,
+      tournamentName: state.tournament_name,
+      seasonName: state.season_name,
+      eventNumber: state.event_number,
+      totalEvents: state.total_events,
+      format: state.format,
+    },
+    clock: {
+      level: state.current_level,
+      seconds: state.time_remaining,
+      isPaused: state.is_paused,
+      at: Date.parse(state.clock_at),
+      stamp: state.clock_at,
+      startedAt: state.started_at ? Date.parse(state.started_at) : null,
+      ...pickOffset(previous, {
+        offset: Date.parse(now) - (askedAt + answeredAt) / 2,
+        margin: (answeredAt - askedAt) / 2,
+      }),
+    },
+  }
+}
+
+function toLivePlayer(row: LivePlayerRow): LivePlayer {
+  const eliminated = row.status === 'eliminated'
+  return {
+    id: row.id,
+    playerId: row.player_id ?? row.id,
+    name: row.name,
+    status: eliminated ? 'eliminated' : 'active',
+    position: row.position,
+    hasRebuy: row.has_rebuy,
+    eliminatedBy: eliminated ? row.eliminated_by : null,
+  }
+}
+
+/** Told by who is left, so every screen agrees without anybody saving it. */
+export function getGamePhase(players: LivePlayer[]): GamePhase {
+  if (getWinner(players)) return 'champion'
+  const active = players.filter((p) => p.status === 'active').length
+  if (active === 2) return 'heads_up'
+  if (active > 2 && active <= 9) return 'final_table'
+  return 'normal'
 }
 
 type LoadedTournament = Pick<

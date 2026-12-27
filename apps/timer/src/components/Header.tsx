@@ -1,22 +1,18 @@
 import { useState, useEffect } from 'react'
+import { getServerTime, type LiveClock } from '@lagranja/core'
 import { Hongo } from './Hongo'
 
 interface HeaderProps {
   title: string
   isSummer: boolean
-  isPaused: boolean
-  gamePhase: 'normal' | 'final_table' | 'heads_up' | 'champion'
+  clock: LiveClock
+  /** With a winner, the time of the tournament stops */
+  isOver: boolean
 }
 
-export function Header({
-  title,
-  isSummer,
-  isPaused,
-  gamePhase,
-}: HeaderProps) {
+export function Header({ title, isSummer, clock, isOver }: HeaderProps) {
   const [currentTime, setCurrentTime] = useState(new Date())
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
-  const [hasStarted, setHasStarted] = useState(false)
+  const elapsedSeconds = useElapsedSeconds(clock, isOver)
 
   // Update current time every second
   useEffect(() => {
@@ -27,25 +23,6 @@ export function Header({
     return () => clearInterval(interval)
   }, [])
 
-  // Mark start time after first play
-  useEffect(() => {
-    if (!isPaused && !hasStarted) {
-      setHasStarted(true)
-    }
-  }, [isPaused, hasStarted])
-
-  // Track elapsed tournament time after start (pauses don't stop it)
-  useEffect(() => {
-    if (!hasStarted) return
-    if (gamePhase === 'champion') return
-
-    const interval = setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1)
-    }, 1000)
-
-    return () => clearInterval(interval)
-  }, [hasStarted, gamePhase])
-
   const formatTime = (date: Date) => {
     return date.toLocaleTimeString('es-AR', {
       hour: '2-digit',
@@ -54,11 +31,10 @@ export function Header({
     })
   }
 
-  const getElapsedTime = () => {
-    if (!hasStarted) return '0:00:00'
-    const hours = Math.floor(elapsedSeconds / 3600)
-    const minutes = Math.floor((elapsedSeconds % 3600) / 60)
-    const secs = elapsedSeconds % 60
+  const formatElapsed = (seconds: number) => {
+    const hours = Math.floor(seconds / 3600)
+    const minutes = Math.floor((seconds % 3600) / 60)
+    const secs = seconds % 60
     return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
   }
 
@@ -77,8 +53,30 @@ export function Header({
 
       <div className="header-section header-right">
         <span className="header-label">TIEMPO DE TORNEO</span>
-        <span className="header-value">{getElapsedTime()}</span>
+        <span className="header-value">{formatElapsed(elapsedSeconds)}</span>
       </div>
     </header>
   )
+}
+
+/** Tournament time since the first start. Pauses don't stop it, reloading doesn't reset it. */
+function useElapsedSeconds(clock: LiveClock, isOver: boolean): number {
+  const { startedAt } = clock
+  const [seconds, setSeconds] = useState(0)
+
+  useEffect(() => {
+    const getElapsed = () =>
+      startedAt === null ? 0 : Math.max(0, Math.floor((getServerTime(clock) - startedAt) / 1000))
+
+    // Once over it stays where it was or, after reloading, where it is by then
+    if (isOver) {
+      setSeconds((prev) => prev || getElapsed())
+      return
+    }
+    setSeconds(getElapsed())
+    const interval = setInterval(() => setSeconds(getElapsed()), 1000)
+    return () => clearInterval(interval)
+  }, [clock, startedAt, isOver])
+
+  return seconds
 }

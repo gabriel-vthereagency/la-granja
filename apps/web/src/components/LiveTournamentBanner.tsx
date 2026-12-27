@@ -1,7 +1,16 @@
 import { motion } from 'framer-motion'
+import { useClock } from '../hooks/useClock'
 import { useLiveTournament } from '../hooks/useLiveTournament'
 import { spring } from '../lib/motion'
-import { getFormat, getLevelNumber, getLiveFormat, getLiveTitle, getTonight } from '@lagranja/core'
+import {
+  EMPTY_LIVE,
+  getFormat,
+  getGamePhase,
+  getLevelNumber,
+  getLiveFormat,
+  getLiveTitle,
+  getTonight,
+} from '@lagranja/core'
 
 function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
@@ -10,13 +19,17 @@ function formatTime(seconds: number): string {
 }
 
 export function LiveTournamentBanner() {
-  const data = useLiveTournament()
-
-  if (!data) return null
-
+  const { state, clock } = useLiveTournament() ?? EMPTY_LIVE
   const tonight = getTonight(new Date())
-  const { blinds } = getFormat(getLiveFormat(data, tonight))
-  const level = blinds[data.currentLevel]
+  const { blinds } = getFormat(getLiveFormat(state, tonight))
+  const { currentLevel, timeRemaining, isPaused } = useClock(clock, blinds)
+  const phase = getGamePhase(state.players)
+
+  // Only while it is being played
+  if (isPaused || phase === 'champion') return null
+
+  const activePlayers = state.players.filter((p) => p.status === 'active').length
+  const level = blinds[currentLevel]
   const isBreak = level?.type === 'break'
   const blindsText = level
     ? isBreak
@@ -47,7 +60,7 @@ export function LiveTournamentBanner() {
         {/* Event info */}
         <div className="flex items-center gap-1.5 text-sm">
           <span className="text-text-primary font-semibold">
-            {getLiveTitle(data, tonight) ?? 'La Granja'}
+            {getLiveTitle(state, tonight) ?? 'La Granja'}
           </span>
         </div>
 
@@ -61,8 +74,8 @@ export function LiveTournamentBanner() {
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="text-text-tertiary">
               <path d="M7 7a3 3 0 100-6 3 3 0 000 6zM2 13a5 5 0 0110 0" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
             </svg>
-            <span className="text-sm font-medium text-text-primary">{data.activePlayers}</span>
-            <span className="text-xs text-text-tertiary">/ {data.totalPlayers}</span>
+            <span className="text-sm font-medium text-text-primary">{activePlayers}</span>
+            <span className="text-xs text-text-tertiary">/ {state.players.length}</span>
           </div>
 
           {/* Blinds */}
@@ -78,7 +91,7 @@ export function LiveTournamentBanner() {
             <div className="px-3 py-1 rounded-lg bg-glass border border-glass-border">
               <span className="text-xs text-text-tertiary mr-1">Nivel</span>
               <span className="text-sm font-semibold text-text-primary">
-                {getLevelNumber(data.currentLevel, blinds)}
+                {getLevelNumber(currentLevel, blinds)}
               </span>
             </div>
           )}
@@ -86,17 +99,15 @@ export function LiveTournamentBanner() {
           {/* Time */}
           <div className="px-3 py-1 rounded-lg bg-accent-muted border border-accent/30">
             <span className="text-sm font-bold text-accent-light font-mono">
-              {formatTime(data.timeRemaining)}
+              {formatTime(timeRemaining)}
             </span>
           </div>
 
           {/* Game phase badge */}
-          {data.gamePhase !== 'normal' && (
+          {phase !== 'normal' && (
             <div className="px-3 py-1 rounded-lg bg-gold/15 border border-gold/30">
               <span className="text-sm font-semibold text-gold">
-                {data.gamePhase === 'final_table' ? 'Mesa Final' :
-                 data.gamePhase === 'heads_up' ? 'Heads Up' :
-                 data.gamePhase}
+                {phase === 'final_table' ? 'Mesa Final' : 'Heads Up'}
               </span>
             </div>
           )}
