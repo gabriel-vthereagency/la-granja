@@ -2,14 +2,17 @@ import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { GlassCard, PageHeader, PageContainer } from '../components/ui'
 import { fadeIn, staggerContainer, staggerItem } from '../lib/motion'
+import { useSeasons } from '../hooks/useSeasons'
+import { ANNUAL_TITLE, getAnnualYears } from '../data/annual'
 
 /* ─── Tab definitions ─────────────────────────────────────────────── */
-const tabs = [
+const ALL_TABS = [
   { id: 'calendario', label: 'Calendario', icon: '📅' },
   { id: 'sede', label: 'Sede', icon: '🏠' },
   { id: 'regular', label: 'Torneo Regular', icon: '♠️' },
   { id: 'final', label: 'Final Seven', icon: '🏆' },
   { id: 'fraca', label: 'Fraca & SubZero', icon: '🔥' },
+  { id: 'annual', label: 'Tabla Anual', icon: '📊' },
   { id: 'summer', label: 'Summer Cup', icon: '☀️' },
   { id: 'participacion', label: 'Participación', icon: '👥' },
   { id: 'convivencia', label: 'Convivencia', icon: '🤝' },
@@ -38,6 +41,11 @@ export function ReglamentoPage() {
   const [suggestion, setSuggestion] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [sending, setSending] = useState(false)
+  const { seasons } = useSeasons()
+
+  // The annual table rules show up once its first Apertura starts
+  const annualStarted = getAnnualYears(seasons).length > 0
+  const tabs = ALL_TABS.filter((tab) => tab.id !== 'annual' || annualStarted)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -120,6 +128,7 @@ export function ReglamentoPage() {
             {activeTab === 'regular' && <RegularTab />}
             {activeTab === 'final' && <FinalSevenTab />}
             {activeTab === 'fraca' && <FracaTab />}
+            {activeTab === 'annual' && <AnnualTab />}
             {activeTab === 'summer' && <SummerTab />}
             {activeTab === 'participacion' && <ParticipacionTab />}
             {activeTab === 'convivencia' && <ConvivenciaTab />}
@@ -273,6 +282,31 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 /* ═══════════════════════════════════════════════════════════════════ */
 /*  Tab content components                                           */
 /* ═══════════════════════════════════════════════════════════════════ */
+
+const TIEBREAK_RULES = [
+  'Mayor cantidad de puntos totales',
+  'Mayor cantidad de primeros puestos (oros)',
+  'Mayor cantidad de segundos puestos (platas)',
+  'Mayor cantidad de terceros puestos (bronces)',
+  'Y así sucesivamente (4tos, 5tos...)',
+  'Menor cantidad de últimos puestos',
+  'Mejor posición en la última fecha disputada',
+]
+
+function TiebreakList() {
+  return (
+    <div className="space-y-2">
+      {TIEBREAK_RULES.map((text, i) => (
+        <div key={text} className="flex items-start gap-3">
+          <span className="flex-shrink-0 w-6 h-6 rounded-full bg-accent-muted text-accent-light text-xs font-bold flex items-center justify-center mt-0.5">
+            {i + 1}
+          </span>
+          <span className="text-text-secondary text-sm">{text}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 function CalendarioTab() {
   return (
@@ -429,24 +463,7 @@ function RegularTab() {
       <SectionCard>
         <SectionTitle>Reglas de Desempate</SectionTitle>
         <p className="text-text-secondary text-sm mb-3">Para definir posiciones de clasificación al Final Seven y Fraca Seven:</p>
-        <div className="space-y-2">
-          {[
-            { n: 1, text: 'Mayor cantidad de puntos totales' },
-            { n: 2, text: 'Mayor cantidad de primeros puestos (oros)' },
-            { n: 3, text: 'Mayor cantidad de segundos puestos (platas)' },
-            { n: 4, text: 'Mayor cantidad de terceros puestos (bronces)' },
-            { n: 5, text: 'Y así sucesivamente (4tos, 5tos...)' },
-            { n: 6, text: 'Menor cantidad de últimos puestos' },
-            { n: 7, text: 'Mejor posición en la última fecha disputada' },
-          ].map((r) => (
-            <div key={r.n} className="flex items-start gap-3">
-              <span className="flex-shrink-0 w-6 h-6 rounded-full bg-accent-muted text-accent-light text-xs font-bold flex items-center justify-center mt-0.5">
-                {r.n}
-              </span>
-              <span className="text-text-secondary text-sm">{r.text}</span>
-            </div>
-          ))}
-        </div>
+        <TiebreakList />
       </SectionCard>
 
       <SectionCard>
@@ -682,6 +699,34 @@ function FracaTab() {
           />
           <p className="text-xs text-text-tertiary mt-2">Todos los niveles son de 7 minutos. Puede modificarse según cantidad de participantes.</p>
         </Accordion>
+      </SectionCard>
+    </motion.div>
+  )
+}
+
+function AnnualTab() {
+  return (
+    <motion.div className="space-y-4" variants={staggerContainer} initial="initial" animate="animate">
+      <SectionCard>
+        <SectionTitle>Tabla Anual</SectionTitle>
+        <Rule title="Qué puntos suma">
+          <p>Suma los puntos de las fechas regulares del <strong className="text-text-primary">Apertura</strong> y del <strong className="text-text-primary">Clausura</strong> del mismo año.</p>
+          <p className="mt-2">No suman la Summer Cup ni los playoffs (SubZero, Fraca y Final Seven).</p>
+        </Rule>
+        <Rule title={ANNUAL_TITLE}>
+          <p>El que termina primero al cierre del Clausura es el <strong className="text-text-primary">{ANNUAL_TITLE}</strong> y entra al Hall of Fame.</p>
+        </Rule>
+      </SectionCard>
+
+      <SectionCard>
+        <SectionTitle>Premio</SectionTitle>
+        <p className="text-text-secondary text-sm">El {ANNUAL_TITLE} gana la <strong className="text-text-primary">inscripción a un torneo de live poker</strong>. Es un premio aparte de los del Final Seven.</p>
+      </SectionCard>
+
+      <SectionCard>
+        <SectionTitle>Desempate</SectionTitle>
+        <p className="text-text-secondary text-sm mb-3">Es el mismo criterio que en el Torneo Regular, contando las fechas de los dos torneos:</p>
+        <TiebreakList />
       </SectionCard>
     </motion.div>
   )

@@ -12,6 +12,7 @@ import { ReglamentoPage } from './pages/ReglamentoPage'
 import { HistoriaPage } from './pages/HistoriaPage'
 import { FotosPage } from './pages/FotosPage'
 import { VideosPage } from './pages/VideosPage'
+import { TablaAnualPage } from './pages/TablaAnualPage'
 
 export default function App() {
   return (
@@ -22,6 +23,7 @@ export default function App() {
           <Route path="/historial" element={<HistorialPage />} />
           <Route path="/historial/:seasonId" element={<SeasonPage />} />
           <Route path="/historial/:seasonId/:eventId" element={<EventDetailPage />} />
+          <Route path="/tabla-anual/:year?" element={<TablaAnualPage />} />
           <Route path="/jugadores" element={<JugadoresPage />} />
           <Route path="/jugadores/:playerId" element={<PlayerProfilePage />} />
           <Route path="/hall-of-fame" element={<HallOfFamePage />} />

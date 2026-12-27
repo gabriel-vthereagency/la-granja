@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { smooth } from '../lib/motion'
+import { useSeasons } from '../hooks/useSeasons'
+import { ANNUAL_PATH, getAnnualYears } from '../data/annual'
 
-const links = [
+const baseLinks = [
   { to: '/historial', label: 'Historial' },
   { to: '/jugadores', label: 'Jugadores' },
   { to: '/hall-of-fame', label: 'Hall of Fame' },
@@ -20,6 +22,12 @@ function isActive(linkTo: string, pathname: string) {
 export function NavBar() {
   const location = useLocation()
   const [isOpen, setIsOpen] = useState(false)
+  const { seasons } = useSeasons()
+
+  // The annual table joins the menu once its first Apertura starts
+  const links = getAnnualYears(seasons).length > 0
+    ? [{ to: ANNUAL_PATH, label: 'Tabla Anual' }, ...baseLinks]
+    : baseLinks
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -45,7 +53,7 @@ export function NavBar() {
             </Link>
 
             {/* Desktop links */}
-            <div className="hidden md:flex items-center gap-1">
+            <div className="hidden lg:flex items-center gap-1">
               {links.map((link) => {
                 const active = isActive(link.to, location.pathname)
                 return (
@@ -73,7 +81,7 @@ export function NavBar() {
 
             {/* Mobile menu button */}
             <button
-              className="md:hidden text-text-tertiary hover:text-text-primary p-2 transition-colors"
+              className="lg:hidden text-text-tertiary hover:text-text-primary p-2 transition-colors"
               onClick={() => setIsOpen(!isOpen)}
               aria-label="Toggle menu"
             >
@@ -95,7 +103,7 @@ export function NavBar() {
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
                 transition={smooth}
-                className="md:hidden overflow-hidden border-t border-white/[0.06]"
+                className="lg:hidden overflow-hidden border-t border-white/[0.06]"
               >
                 <div className="px-4 py-3 space-y-0.5">
                   {links.map((link) => {

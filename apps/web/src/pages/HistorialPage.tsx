@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { useSeasons } from '../hooks/useSeasons'
 import { GlassCard, CardSkeleton, PageHeader, PageContainer } from '../components/ui'
 import { fadeIn, staggerContainer, staggerItem } from '../lib/motion'
+import { ANNUAL_PATH, getAnnualYears } from '../data/annual'
 
 export function HistorialPage() {
   const { seasons, loading, error } = useSeasons()
@@ -47,6 +48,8 @@ export function HistorialPage() {
     .map(Number)
     .sort((a, b) => b - a)
 
+  const annualByYear = new Map(getAnnualYears(seasons).map((g) => [g.year, g]))
+
   const typeColors: Record<string, string> = {
     apertura: 'border-l-accent',
     clausura: 'border-l-blue-400',
@@ -66,6 +69,8 @@ export function HistorialPage() {
 
       {years.map((year) => {
         const seasonsForYear = byYear[year] ?? []
+        const annual = annualByYear.get(year)
+        const annualBadge = statusBadge[annual?.closed ? 'finished' : 'active']
         return (
           <motion.div key={year} variants={fadeIn} initial="initial" animate="animate">
             <h2 className="text-lg font-medium text-text-tertiary mb-3">{year}</h2>
@@ -75,6 +80,26 @@ export function HistorialPage() {
               initial="initial"
               animate="animate"
             >
+              {annual && (
+                <motion.div variants={staggerItem}>
+                  <GlassCard hoverable>
+                    <Link
+                      to={`${ANNUAL_PATH}/${year}`}
+                      className="block p-5 border-l-4 rounded-xl border-l-purple-400"
+                    >
+                      <div className="flex justify-between items-center">
+                        <div>
+                          <h3 className="text-lg font-medium">Tabla Anual {year}</h3>
+                          <p className="text-text-tertiary text-sm">Apertura + Clausura</p>
+                        </div>
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${annualBadge?.class}`}>
+                          {annualBadge?.label}
+                        </span>
+                      </div>
+                    </Link>
+                  </GlassCard>
+                </motion.div>
+              )}
               {seasonsForYear.map((season) => (
                 <motion.div key={season.id} variants={staggerItem}>
                   <GlassCard hoverable>

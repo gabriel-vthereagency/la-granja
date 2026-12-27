@@ -7,6 +7,7 @@ import { useLastPodium, type PodiumEntry } from '../hooks/useLastPodium'
 import { StandingsTable } from '../components/StandingsTable'
 import { LiveTournamentBanner } from '../components/LiveTournamentBanner'
 import { ChampionHero } from '../components/champion/ChampionHero'
+import { AnnualTopFive } from '../components/annual/AnnualTopFive'
 import { GlassCard, PageContainer, TableSkeleton } from '../components/ui'
 import { getFinalForSeason } from '../data/finals'
 import {
@@ -254,6 +255,9 @@ export function HomePage() {
         <div className="space-y-8">
           {/* Live tournament banner */}
           <LiveTournamentBanner />
+
+          {/* Annual table, top 5 */}
+          <AnnualTopFive />
 
           {/* Standings table */}
           <section id="standings" className="scroll-mt-20">

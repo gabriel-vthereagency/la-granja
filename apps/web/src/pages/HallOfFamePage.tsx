@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useHallOfFame } from '../hooks/useHallOfFame'
 import { GlassCard, PageHeader, PageContainer } from '../components/ui'
+import { GranjeroSection } from '../components/annual/GranjeroSection'
 import { fadeIn, staggerContainer, staggerItem, staggerFast, tableRow } from '../lib/motion'
 
 const MONO_PHOTOS = ['/Players/mono1.png', '/Players/mono2.png', '/Players/mono-3.png']
@@ -247,6 +248,9 @@ export function HallOfFamePage() {
           )}
         </motion.section>
       )}
+
+      {/* Annual table champions */}
+      <GranjeroSection />
 
       {/* Summer Champions */}
       {summerOrdered.length > 0 && (

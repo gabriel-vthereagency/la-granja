@@ -1,66 +1,14 @@
 import useSWR from 'swr'
 import { supabase } from '../lib/supabase'
 import type { Player } from '@lagranja/types'
+import { sortWithTiebreakers, type PlayerStanding } from '../utils/standings'
 
-export interface PlayerStanding {
-  position: number
-  playerId: string
-  player: Player
-  totalPoints: number
-  eventsPlayed: number
-  golds: number
-  silvers: number
-  bronzes: number
-  fourths: number
-  fifths: number
-  podiums: number
-  lastPlaces: number
-  finalTables: number
-  bubbles: number
-}
-
-/**
- * Tiebreaker sort for Final/Fraca classification:
- * 1. Most total points
- * 2. Most golds (1st places)
- * 3. Most silvers (2nd places)
- * 4. Most bronzes (3rd places)
- * 5. Most 4th places
- * 6. Most 5th places
- * 7. Fewest last places
- * 8. Best position in last event played
- */
-function sortWithTiebreakers(
-  standings: PlayerStanding[],
-  lastEventPositions: Map<string, number>,
-): void {
-  standings.sort((a, b) => {
-    // 1. Total points DESC
-    if (a.totalPoints !== b.totalPoints) return b.totalPoints - a.totalPoints
-    // 2. Golds DESC
-    if (a.golds !== b.golds) return b.golds - a.golds
-    // 3. Silvers DESC
-    if (a.silvers !== b.silvers) return b.silvers - a.silvers
-    // 4. Bronzes DESC
-    if (a.bronzes !== b.bronzes) return b.bronzes - a.bronzes
-    // 5. Fourths DESC
-    if (a.fourths !== b.fourths) return b.fourths - a.fourths
-    // 6. Fifths DESC
-    if (a.fifths !== b.fifths) return b.fifths - a.fifths
-    // 7. Last places ASC (fewer is better)
-    if (a.lastPlaces !== b.lastPlaces) return a.lastPlaces - b.lastPlaces
-    // 8. Best position in last event ASC (lower is better)
-    const lastA = lastEventPositions.get(a.playerId) ?? 999
-    const lastB = lastEventPositions.get(b.playerId) ?? 999
-    return lastA - lastB
-  })
-  standings.forEach((s, i) => { s.position = i + 1 })
-}
+export type { PlayerStanding }
 
 /**
  * Fetch each player's position in the most recent finished event of a season.
  */
-async function fetchLastEventPositions(seasonId: string): Promise<Map<string, number>> {
+export async function fetchLastEventPositions(seasonId: string): Promise<Map<string, number>> {
   // Get the most recent finished event in this season
   const { data: lastEvent } = await supabase
     .from('event_nights')
@@ -88,7 +36,7 @@ async function fetchLastEventPositions(seasonId: string): Promise<Map<string, nu
   return map
 }
 
-async function fetchStandings(seasonId: string): Promise<PlayerStanding[]> {
+export async function fetchStandings(seasonId: string): Promise<PlayerStanding[]> {
   // Fetch last event positions for tiebreaker rule #8
   const lastEventPositions = await fetchLastEventPositions(seasonId)
 

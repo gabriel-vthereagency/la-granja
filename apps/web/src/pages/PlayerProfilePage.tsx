@@ -3,6 +3,8 @@ import { useParams, Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { usePlayerProfile } from '../hooks/usePlayerProfile'
 import { usePlayerHistory } from '../hooks/usePlayerHistory'
+import { useAnnualChampions } from '../hooks/useAnnual'
+import { ANNUAL_TITLE } from '../data/annual'
 import { formatPoints } from '../utils/formatPoints'
 import { GlassCard, AnimatedCounter, PageHeader, CardSkeleton, PageContainer } from '../components/ui'
 import { fadeIn, staggerContainer, staggerItem, staggerFast } from '../lib/motion'
@@ -13,6 +15,7 @@ export function PlayerProfilePage() {
   const { playerId } = useParams()
   const { profile, loading, error } = usePlayerProfile(playerId)
   const { history, loading: historyLoading } = usePlayerHistory(playerId)
+  const annualTitles = useAnnualChampions().find((c) => c.playerId === playerId)?.titles ?? []
   const [showAll, setShowAll] = useState(false)
 
   if (loading) {
@@ -89,16 +92,23 @@ export function PlayerProfilePage() {
       </motion.div>
 
       {/* Badges HOF */}
-      {stats.finalSevens > 0 && (
+      {(stats.finalSevens > 0 || annualTitles.length > 0) && (
         <motion.div
           className="flex flex-wrap gap-2"
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ delay: 0.2 }}
         >
-          <span className="px-3 py-1 bg-accent-muted text-accent-light rounded-full text-sm font-medium">
-            {stats.finalSevens}x Final Seven
-          </span>
+          {stats.finalSevens > 0 && (
+            <span className="px-3 py-1 bg-accent-muted text-accent-light rounded-full text-sm font-medium">
+              {stats.finalSevens}x Final Seven
+            </span>
+          )}
+          {annualTitles.map((t) => (
+            <span key={t.year} className="px-3 py-1 bg-blue-500/15 text-blue-400 rounded-full text-sm font-medium">
+              {ANNUAL_TITLE} {t.year}
+            </span>
+          ))}
         </motion.div>
       )}
 

@@ -10,11 +10,27 @@ interface Props {
   seasonName?: string
   currentEvent?: number
   totalEvents?: number
+  /** Paint the Final 7 / Fraca zones. Off for the annual table, which has none */
+  showZones?: boolean
+  /** Points each tournament added, by player. Only the annual table has them */
+  splits?: Map<string, PointSplit>
+}
+
+interface PointSplit {
+  apertura: number
+  clausura: number
 }
 
 type SortKey = 'position' | 'totalPoints' | 'eventsPlayed' | 'golds' | 'podiums' | 'finalTables'
 
-export function StandingsTable({ standings, seasonName, currentEvent, totalEvents }: Props) {
+export function StandingsTable({
+  standings,
+  seasonName,
+  currentEvent,
+  totalEvents,
+  showZones = true,
+  splits,
+}: Props) {
   const [sortKey, setSortKey] = useState<SortKey>('position')
   const [sortAsc, setSortAsc] = useState(true)
 
@@ -51,20 +67,22 @@ export function StandingsTable({ standings, seasonName, currentEvent, totalEvent
       )}
 
       {/* Zone legend (mobile) */}
-      <div className="md:hidden flex items-center gap-4 text-xs text-text-secondary">
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-accent" />
-          Final 7
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-gold" />
-          Fraca
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-surface-4" />
-          Monos
-        </span>
-      </div>
+      {showZones && (
+        <div className="md:hidden flex items-center gap-4 text-xs text-text-secondary">
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-accent" />
+            Final 7
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-gold" />
+            Fraca
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-surface-4" />
+            Monos
+          </span>
+        </div>
+      )}
 
       {/* Desktop Table */}
       <div className="hidden md:block overflow-x-auto bg-glass border border-glass-border rounded-xl">
@@ -74,6 +92,12 @@ export function StandingsTable({ standings, seasonName, currentEvent, totalEvent
               <SortHeader label="#" sortKey="position" current={sortKey} asc={sortAsc} onSort={handleSort} />
               <th className="px-3 py-3 text-left">Jugador</th>
               <SortHeader label="Pts" sortKey="totalPoints" current={sortKey} asc={sortAsc} onSort={handleSort} />
+              {splits && (
+                <>
+                  <th className="px-2 py-3 text-center" title="Puntos del Apertura">Ap</th>
+                  <th className="px-2 py-3 text-center" title="Puntos del Clausura">Cl</th>
+                </>
+              )}
               <SortHeader label="J" sortKey="eventsPlayed" current={sortKey} asc={sortAsc} onSort={handleSort} title="Jugadas" />
               <SortHeader label="🥇" sortKey="golds" current={sortKey} asc={sortAsc} onSort={handleSort} title="Oros" />
               <th className="px-2 py-3 text-center" title="Platas">🥈</th>
@@ -91,7 +115,7 @@ export function StandingsTable({ standings, seasonName, currentEvent, totalEvent
               <motion.tr
                 key={s.playerId}
                 variants={tableRow}
-                className={`border-t border-glass-border hover:bg-glass-hover transition ${getZoneClass(s.position)}`}
+                className={`border-t border-glass-border hover:bg-glass-hover transition ${showZones ? getZoneClass(s.position) : ''}`}
               >
                 <td className="px-3 py-2.5">
                   <span className={getPositionClass(s.position)}>{s.position}°</span>
@@ -107,6 +131,16 @@ export function StandingsTable({ standings, seasonName, currentEvent, totalEvent
                 <td className="px-3 py-2.5 text-center font-medium text-success">
                   {formatPoints(s.totalPoints)}
                 </td>
+                {splits && (
+                  <>
+                    <td className="px-2 py-2.5 text-center text-text-secondary">
+                      {formatPoints(splits.get(s.playerId)?.apertura ?? 0)}
+                    </td>
+                    <td className="px-2 py-2.5 text-center text-text-secondary">
+                      {formatPoints(splits.get(s.playerId)?.clausura ?? 0)}
+                    </td>
+                  </>
+                )}
                 <td className="px-2 py-2.5 text-center text-text-secondary">{s.eventsPlayed}</td>
                 <td className="px-2 py-2.5 text-center text-gold">{s.golds || '-'}</td>
                 <td className="px-2 py-2.5 text-center text-silver">{s.silvers || '-'}</td>
@@ -126,7 +160,12 @@ export function StandingsTable({ standings, seasonName, currentEvent, totalEvent
       {/* Mobile Cards */}
       <div className="md:hidden space-y-2">
         {sorted.map((s) => (
-          <StandingCard key={s.playerId} standing={s} />
+          <StandingCard
+            key={s.playerId}
+            standing={s}
+            showZone={showZones}
+            split={splits?.get(s.playerId)}
+          />
         ))}
       </div>
     </div>
@@ -176,12 +215,20 @@ function SortHeader({
   )
 }
 
-function StandingCard({ standing: s }: { standing: PlayerStanding }) {
+function StandingCard({
+  standing: s,
+  showZone,
+  split,
+}: {
+  standing: PlayerStanding
+  showZone: boolean
+  split?: PointSplit
+}) {
   const [expanded, setExpanded] = useState(false)
   const totalMedals = s.golds + s.silvers + s.bronzes
 
   return (
-    <div className={`bg-glass border border-glass-border rounded-xl overflow-hidden ${getZoneBorder(s.position)}`}>
+    <div className={`bg-glass border border-glass-border rounded-xl overflow-hidden ${showZone ? getZoneBorder(s.position) : ''}`}>
       <div className="cursor-pointer" onClick={() => setExpanded(!expanded)}>
         {/* Row 1: Position + Avatar + Name + Points */}
         <div className="flex items-center gap-2.5 px-4 pt-4">
@@ -207,13 +254,25 @@ function StandingCard({ standing: s }: { standing: PlayerStanding }) {
         {/* Separator + KPIs */}
         <div className="border-t border-glass-border mx-4 mt-3" />
         <div className="flex items-center gap-0 px-4 py-2 text-xs text-text-secondary">
-          <span className="whitespace-nowrap">Jugadas: <span className="text-text-primary">{s.eventsPlayed}</span></span>
-          <span className="text-text-tertiary/40 mx-2">|</span>
-          <span className="whitespace-nowrap">Mesa Final: <span className="text-purple-400">{s.finalTables}</span></span>
-          <span className="text-text-tertiary/40 mx-2">|</span>
-          <span className="whitespace-nowrap">Medallas: <span className="text-text-primary">{totalMedals}</span></span>
-          <span className="text-text-tertiary/40 mx-2">|</span>
-          <span className="whitespace-nowrap">Último: <span className="text-text-secondary">{s.lastPlaces}</span></span>
+          {split ? (
+            <>
+              <span className="whitespace-nowrap">Apertura: <span className="text-text-primary">{formatPoints(split.apertura)}</span></span>
+              <span className="text-text-tertiary/40 mx-2">|</span>
+              <span className="whitespace-nowrap">Clausura: <span className="text-text-primary">{formatPoints(split.clausura)}</span></span>
+              <span className="text-text-tertiary/40 mx-2">|</span>
+              <span className="whitespace-nowrap">Jugadas: <span className="text-text-primary">{s.eventsPlayed}</span></span>
+            </>
+          ) : (
+            <>
+              <span className="whitespace-nowrap">Jugadas: <span className="text-text-primary">{s.eventsPlayed}</span></span>
+              <span className="text-text-tertiary/40 mx-2">|</span>
+              <span className="whitespace-nowrap">Mesa Final: <span className="text-purple-400">{s.finalTables}</span></span>
+              <span className="text-text-tertiary/40 mx-2">|</span>
+              <span className="whitespace-nowrap">Medallas: <span className="text-text-primary">{totalMedals}</span></span>
+              <span className="text-text-tertiary/40 mx-2">|</span>
+              <span className="whitespace-nowrap">Último: <span className="text-text-secondary">{s.lastPlaces}</span></span>
+            </>
+          )}
         </div>
 
         {/* Chevron row */}
